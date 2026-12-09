@@ -26,10 +26,7 @@ Quai est une application de tableau de bord qui tourne en permanence sur un Rasp
 
 ### Hors périmètre (v1)
 
-- Calcul d'itinéraire complet ou correspondances.
 - Interface d'administration graphique (la configuration se fait dans le fichier).
-- Plusieurs utilisateurs ou profils.
-- Notifications sonores.
 
 ---
 
@@ -38,7 +35,7 @@ Quai est une application de tableau de bord qui tourne en permanence sur un Rasp
 | Élément | Valeur |
 |---------|--------|
 | Carte | Raspberry Pi 5 (4 ou 8 Go) |
-| Écran | 7" tactile. Deux cas à gérer : écran officiel v1 en **800 × 480**, ou Touch Display 2 en **1280 × 720** (après rotation paysage) |
+| Écran | 7" tactile: Touch Display 2 en **1280 × 720** (après rotation paysage) |
 | Orientation | Paysage |
 | Système | Raspberry Pi OS (Bookworm ou Trixie), bureau Wayland (labwc) |
 | Navigateur | Chromium en mode kiosque |
