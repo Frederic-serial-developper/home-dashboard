@@ -1,0 +1,102 @@
+// Tests des fonctions pures de web/js/lib.js — lancement : node --test tests_js/
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import * as L from '../web/js/lib.js';
+
+const TZ = 'Europe/Paris';
+// Mercredi 9 décembre 2026, 07:38:10 à Paris.
+const NOW = Date.parse('2026-12-09T07:38:10+01:00');
+const dep = (expected, extra = {}) => ({ id: expected, expected, aimed: expected, status: 'on_time', ...extra });
+
+test('texte du délai', () => {
+  assert.equal(L.departureLabel(dep('2026-12-09T07:42:30+01:00'), NOW).text, '4 min');
+  assert.equal(L.departureLabel(dep('2026-12-09T07:42:00+01:00'), NOW).text, '3 min'); // arrondi vers le bas
+  assert.equal(L.departureLabel(dep('2026-12-09T07:39:00+01:00'), NOW).text, 'Départ');
+  assert.equal(L.departureLabel(dep('2026-12-09T07:37:30+01:00'), NOW).text, 'Départ');
+  assert.equal(L.departureLabel(dep('2026-12-09T07:39:30+01:00', { at_stop: true }), NOW).text, 'À quai');
+  assert.equal(L.departureLabel(dep('2026-12-09T07:50:00+01:00', { at_stop: true }), NOW).text, '11 min');
+  assert.deepEqual(L.departureLabel(dep('2026-12-09T07:50:00+01:00', { status: 'cancelled' }), NOW),
+    { text: 'Supprimé', kind: 'cancelled' });
+  assert.equal(L.departureLabel(dep('2026-12-09T09:30:00+01:00'), NOW).text, '1 h 51');
+});
+
+test('départs passés écartés après une minute', () => {
+  const deps = [dep('2026-12-09T07:36:00+01:00'), dep('2026-12-09T07:37:30+01:00'), dep('2026-12-09T07:45:00+01:00')];
+  assert.deepEqual(L.visibleDepartures(deps, NOW).map((d) => d.id),
+    ['2026-12-09T07:37:30+01:00', '2026-12-09T07:45:00+01:00']);
+  const cancelled = dep('2026-12-09T07:40:00+01:00', { status: 'cancelled', aimed: '2026-12-09T07:30:00+01:00' });
+  assert.equal(L.isPast(cancelled, NOW), true); // un train supprimé suit son heure prévue
+});
+
+test('formatage de date en français', () => {
+  const d = new Date(NOW);
+  assert.equal(L.formatLongDate(d, TZ), 'Mercredi 9 décembre');
+  assert.equal(L.formatLongDate(new Date('2027-01-01T12:00:00+01:00'), TZ), 'Vendredi 1er janvier');
+  assert.equal(L.formatHM(d, TZ), '07:38');
+  assert.equal(L.formatHM('2026-12-09T06:42:00Z', TZ), '07:42');
+  assert.deepEqual(L.clockParts(d, TZ), { hm: '07:38', ss: '10' });
+  // L'horloge du Pi peut être en UTC : le fuseau configuré fait foi.
+  assert.equal(L.formatHM(new Date('2026-07-01T12:00:00Z'), TZ), '14:00');
+});
+
+test('calcul « Partir dans X min »', () => {
+  const deps = [
+    dep('2026-12-09T07:41:00+01:00'),                         // 2 min 50 : raté avec 5 min de marche
+    dep('2026-12-09T07:45:00+01:00', { status: 'cancelled' }), // supprimé : ignoré
+    dep('2026-12-09T07:50:00+01:00'),                         // 11 min 50 - 5 = 6 min
+  ];
+  const r = L.reachability(deps, 5, NOW);
+  assert.deepEqual([...r.missed], ['2026-12-09T07:41:00+01:00']);
+  assert.equal(r.leaveIn, 6);
+  assert.equal(L.leaveText(r.leaveIn), 'Partir dans 6 min');
+  assert.equal(L.leaveText(0), 'Partez maintenant');
+  assert.equal(L.leaveText(null), '');
+  assert.deepEqual(L.reachability(deps, 0, NOW), { missed: new Set(), leaveIn: null });
+});
+
+test('détection du mode nuit', () => {
+  const at = (iso) => new Date(iso);
+  assert.equal(L.isNightTime(at('2026-12-09T23:00:00+01:00'), TZ, '23:00', '06:30'), true);
+  assert.equal(L.isNightTime(at('2026-12-09T03:00:00+01:00'), TZ, '23:00', '06:30'), true);
+  assert.equal(L.isNightTime(at('2026-12-09T06:30:00+01:00'), TZ, '23:00', '06:30'), false);
+  assert.equal(L.isNightTime(at('2026-12-09T22:59:00+01:00'), TZ, '23:00', '06:30'), false);
+  assert.equal(L.isNightTime(at('2026-12-09T13:00:00+01:00'), TZ, '12:00', '14:00'), true);
+  assert.equal(L.inDailyRange(600, 600, 600), false);
+  assert.ok(Number.isNaN(L.timeToMinutes('7h')));
+});
+
+test("choix du niveau d'alerte", () => {
+  assert.deepEqual(L.trafficInfo('normal'), { cls: 'ok', text: 'Trafic normal' });
+  assert.deepEqual(L.trafficInfo('info'), { cls: 'warn', text: 'Info trafic' });
+  assert.deepEqual(L.trafficInfo('disrupted'), { cls: 'bad', text: 'Perturbé' });
+  assert.equal(L.trafficInfo(undefined), null);
+});
+
+test('rappel de la prochaine plage', () => {
+  const now = new Date(NOW);
+  const slot = (iso) => ({ name: 'X', starts_at: '', starts_at_iso: iso });
+  assert.equal(L.nextSlotText(slot('2026-12-09T17:00:00+01:00'), now, TZ), 'Trains à partir de 17:00');
+  assert.equal(L.nextSlotText(slot('2026-12-10T06:00:00+01:00'), now, TZ), 'Trains demain à partir de 06:00');
+  assert.equal(L.nextSlotText(slot('2026-12-14T06:00:00+01:00'), now, TZ), 'Trains lundi à partir de 06:00');
+  assert.equal(L.nextSlotText(null, now, TZ), '');
+});
+
+test('données anciennes', () => {
+  assert.equal(L.isOlderThan('2026-12-09T07:20:00+01:00', NOW, L.TRAIN_DATA_MAX_AGE_MS), true);
+  assert.equal(L.isOlderThan('2026-12-09T07:30:00+01:00', NOW, L.TRAIN_DATA_MAX_AGE_MS), false);
+  assert.equal(L.isOlderThan(null, NOW, 1), false);
+  assert.equal(L.staleText('2026-12-09T14:20:00+01:00', TZ), 'Données de 14:20');
+});
+
+test('températures, heures, échappement, ambiance', () => {
+  assert.equal(L.formatTemp(8.4), '8°');
+  assert.equal(L.formatTemp(-2.6), '−3°');
+  assert.equal(L.formatTemp(-0.2), '0°');
+  assert.equal(L.formatTemp(null), '–');
+  assert.equal(L.hourLabel('08:00'), '08h');
+  assert.equal(L.escapeHtml('<b>"A&B"</b>'), '&lt;b&gt;&quot;A&amp;B&quot;&lt;/b&gt;');
+  assert.equal(L.skyTheme('rain', false), 'night-rain');
+  assert.equal(L.skyTheme('clear-day', true), 'clear');
+  assert.equal(L.skyTheme('storm', true), 'storm');
+});

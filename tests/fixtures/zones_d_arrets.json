@@ -1,0 +1,23 @@
+{
+ "total_count": 3,
+ "results": [
+  {
+   "zdaid": "479035",
+   "zdaname": "Paris-Bercy Bourgogne - Pays d'Auvergne",
+   "zdatown": "Paris 12e",
+   "zdatype": "railStation"
+  },
+  {
+   "zdaid": "43116",
+   "zdaname": "Cormeilles-en-Parisis",
+   "zdatown": "Cormeilles-en-Parisis",
+   "zdatype": "railStation"
+  },
+  {
+   "zdaid": "43238",
+   "zdaname": "Gare Montparnasse",
+   "zdatown": "Paris 15e",
+   "zdatype": "railStation"
+  }
+ ]
+}

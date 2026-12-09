@@ -1,0 +1,100 @@
+# ─────────────────────────────────────────────
+#  Quai — configuration
+#  Copier ce fichier en config.toml, puis l'adapter.
+#  Après modification : sudo systemctl restart quai
+# ─────────────────────────────────────────────
+
+[general]
+host = "127.0.0.1"         # "0.0.0.0" pour consulter l'écran depuis un autre appareil du réseau
+port = 8080
+timezone = "Europe/Paris"
+show_seconds = true        # secondes en petit à côté de l'heure
+hide_cursor = true         # masque le pointeur de la souris
+
+[prim]
+# Clé gratuite : https://prim.iledefrance-mobilites.fr  (Mon compte > Mes jetons)
+# On peut aussi la fournir par la variable d'environnement QUAI_PRIM_API_KEY,
+# qui prend le pas sur ce fichier.
+api_key = ""
+
+[weather]
+name = "Maurepas"          # nom affiché
+latitude = 48.7636
+longitude = 1.9206
+
+[night_mode]
+# Écran assombri pendant cette plage ; un toucher rallume pendant 60 s.
+enabled = true
+start = "23:00"
+end = "06:30"
+
+# [refresh]                # fréquences de rafraîchissement (secondes) — valeurs par défaut :
+# transport_s = 30         # départs (minimum 15)
+# traffic_s = 120          # info trafic (minimum 60)
+# weather_s = 600          # météo (minimum 300)
+
+# ── Lignes : définies une fois, réutilisées dans les plages ──
+[lines.U]
+label = "Ligne U"
+line_ref = "C01741"        # identifiant IDFM de la ligne
+color = "#B90845"
+
+[lines.N]
+label = "Ligne N"
+line_ref = "C01736"
+color = "#00A88F"
+
+# ── Plages horaires ──
+# Une plage est active si début ≤ heure < fin ; "22:00" → "01:00" passe minuit.
+# Si deux plages se chevauchent, la première de la liste l'emporte.
+# days : "lun", "mar", "mer", "jeu", "ven", "sam", "dim" (absent = tous les jours)
+#        ex. days = ["lun", "mar", "mer", "jeu", "ven"]
+#
+# Pour chaque carte :
+#   station           nom de la gare de départ
+#   stop_area_id      identifiant de la zone d'arrêt (vide = recherche automatique ;
+#                     « python3 -m quai --find "Nom" » pour le trouver)
+#   direction         texte affiché (« vers … »)
+#   destination_match mots-clés : un train est gardé si sa destination contient
+#                     l'un d'eux (accents et majuscules ignorés)
+#   walk_minutes      temps pour rejoindre la gare (0 = désactivé) ; les trains
+#                     qu'on ne peut plus attraper sont grisés
+
+[[slots]]
+name = "Matin"
+start = "06:00"
+end = "10:00"
+
+  [[slots.panels]]
+  line = "U"
+  station = "La Verrière"
+  stop_area_id = "43147"
+  direction = "La Défense"
+  destination_match = ["Defense"]
+  walk_minutes = 0
+
+  [[slots.panels]]
+  line = "N"
+  station = "La Verrière"
+  stop_area_id = "43147"
+  direction = "Paris Montparnasse"
+  destination_match = ["Montparnasse"]
+
+[[slots]]
+name = "Soir"
+start = "17:00"
+end = "21:00"
+
+  [[slots.panels]]
+  line = "U"
+  station = "La Défense"
+  stop_area_id = "470549"
+  direction = "La Verrière"
+  destination_match = ["Verriere"]
+
+  [[slots.panels]]
+  line = "N"
+  station = "Paris Montparnasse"
+  stop_area_id = "43238"
+  direction = "Rambouillet"
+  destination_match = ["Rambouillet", "Verriere"]

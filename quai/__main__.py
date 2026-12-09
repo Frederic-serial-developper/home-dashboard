@@ -1,0 +1,165 @@
+"""Point d'entrée : ``python3 -m quai``.
+
+Exemples ::
+
+    python3 -m quai                      # normal, lit config.toml
+    python3 -m quai --demo               # fausses données, sans réseau ni clé
+    python3 -m quai --force-slot Matin   # affiche la plage « Matin » à toute heure
+    python3 -m quai --force-slot aucune  # force la disposition « Ambiance »
+    python3 -m quai --config /chemin/config.toml
+    python3 -m quai --find "La Défense"
+    python3 -m quai --check
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import logging
+import signal
+import sys
+from datetime import datetime
+from pathlib import Path
+from typing import List, Optional
+
+from . import __version__
+from .config import Config, ConfigError, load_config
+from .demo import DEMO_API_KEY, make_demo_fetch
+from .http_client import HttpError, fetch_json, mask_secret
+from .schedule import FORCE_NONE, find_active_slot
+from .server import QuaiApp, create_server
+from .stops import StopResolver, search_stop_areas
+from .transport import TransportService, check_report
+from .weather import WeatherService
+
+log = logging.getLogger("quai")
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+
+
+def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python3 -m quai", description="Quai — tableau de bord tactile.")
+    parser.add_argument("--config", type=Path, default=None,
+                        help="chemin de config.toml (défaut : ./config.toml, puis celui du dossier de Quai)")
+    parser.add_argument("--demo", action="store_true", help="fausses données, sans réseau ni clé API")
+    parser.add_argument("--force-slot", metavar="NOM", help="affiche cette plage horaire à toute heure (« aucune » : jamais)")
+    parser.add_argument("--find", metavar="GARE", help="cherche l'identifiant d'une gare et quitte")
+    parser.add_argument("--check", action="store_true",
+                        help="interroge chaque gare configurée et affiche les trains reçus")
+    parser.add_argument("--host", help="adresse d'écoute (remplace general.host)")
+    parser.add_argument("--port", type=int, help="port d'écoute (remplace general.port)")
+    parser.add_argument("--verbose", action="store_true", help="journaux détaillés (DEBUG)")
+    parser.add_argument("--version", action="version", version=f"quai {__version__}")
+    return parser.parse_args(argv)
+
+
+def _config_path(arg: Optional[Path]) -> Path:
+    if arg is not None:
+        return arg
+    local = Path.cwd() / "config.toml"
+    return local if local.is_file() else PROJECT_DIR / "config.toml"
+
+
+def _load(args: argparse.Namespace) -> Config:
+    path = _config_path(args.config)
+    if args.demo and not path.is_file():
+        # Le mode démo doit marcher juste après le téléchargement, sans configuration.
+        path = PROJECT_DIR / "config.example.toml"
+    config = load_config(path)
+    log.info("Configuration : %s", path)
+    general = config.general
+    if args.host or args.port:
+        general = dataclasses.replace(general, host=args.host or general.host, port=args.port or general.port)
+    prim = config.prim
+    if args.demo:
+        prim = dataclasses.replace(prim, api_key=DEMO_API_KEY)
+    return dataclasses.replace(config, general=general, prim=prim)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """Lance le serveur ou une commande d'aide ; renvoie le code de sortie."""
+    args = _parse_args(argv)
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(levelname)s %(name)s: %(message)s",
+    )
+
+    if args.find:
+        return _find(args.find)
+
+    try:
+        config = _load(args)
+    except ConfigError as exc:
+        print(f"Erreur de configuration : {exc}", file=sys.stderr)
+        return 2
+
+    def now() -> datetime:
+        return datetime.now(config.tz)
+
+    fetch = make_demo_fetch(now) if args.demo else fetch_json
+    cache_file = None if args.demo else PROJECT_DIR / ".cache" / "stops.json"
+    resolver = StopResolver(cache_file, fetch)
+
+    if args.check:
+        print(check_report(config, fetch, resolver, now()))
+        return 0
+
+    if (args.force_slot and args.force_slot.lower() != FORCE_NONE
+            and find_active_slot(config.slots, now(), args.force_slot) is None):
+        names = ", ".join(s.name for s in config.slots)
+        print(f"Plage inconnue « {args.force_slot} » (plages : {names})", file=sys.stderr)
+        return 2
+
+    app = QuaiApp(
+        config=config,
+        weather=WeatherService(config, fetch, now),
+        transport=TransportService(config, fetch, now, resolver, forced_slot=args.force_slot),
+        demo=args.demo,
+    )
+    try:
+        server = create_server(app, config.general.host, config.general.port)
+    except OSError as exc:
+        print(f"Impossible d'écouter sur {config.general.host}:{config.general.port} : {exc}", file=sys.stderr)
+        return 1
+
+    # systemd arrête le service par SIGTERM : on sort proprement.
+    signal.signal(signal.SIGTERM, _stop_on_signal)
+    log.info("Quai %s%s sur http://%s:%d — clé PRIM : %s",
+             __version__, " (démo)" if args.demo else "", config.general.host, config.general.port,
+             mask_secret(config.prim.api_key))
+    if args.force_slot:
+        log.info("Plage forcée : %s", args.force_slot)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        log.info("Arrêt demandé")
+    finally:
+        server.server_close()
+    return 0
+
+
+def _stop_on_signal(signum: int, frame: object) -> None:
+    """Transforme SIGTERM en KeyboardInterrupt pour sortir de ``serve_forever``."""
+    raise KeyboardInterrupt
+
+
+def _find(name: str) -> int:
+    try:
+        areas = search_stop_areas(name, fetch_json)
+        if not areas:
+            areas = search_stop_areas(name, fetch_json, rail_only=False)
+    except (HttpError, ValueError) as exc:
+        print(f"Recherche impossible : {exc}", file=sys.stderr)
+        return 1
+    if not areas:
+        print(f"Aucune gare trouvée pour « {name} ».")
+        return 1
+    print(f"{'Identifiant':>12}  {'Type':12}  Nom (commune)")
+    for area in areas[:15]:
+        print(f"{area.id:>12}  {area.type:12}  {area.name} ({area.town})")
+    print("\nRecopiez l'identifiant dans stop_area_id de config.toml.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

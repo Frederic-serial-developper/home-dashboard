@@ -1,0 +1,164 @@
+"""Tests du service transports avec faux appels réseau et heure figée."""
+
+import unittest
+
+from helpers import FakeClock, FakeFetch, fixed_now, load_fixture, make_config, paris
+
+from quai.http_client import HttpError, RateLimited
+from quai.stops import StopResolver
+from quai.transport import MSG_BAD_KEY, MSG_NO_KEY, MSG_OFFLINE, MSG_QUOTA, TransportService, check_report
+
+MORNING = paris(2026, 12, 9, 7, 38, 10)
+AFTERNOON = paris(2026, 12, 9, 14, 32)
+
+
+def routes():
+    return {
+        "stop-monitoring": load_fixture("stop_monitoring_la_verriere.json"),
+        "line_reports": load_fixture("line_reports_n.json"),
+        "zones-d-arrets": load_fixture("zones_d_arrets.json"),
+    }
+
+
+def service(now=MORNING, fetch=None, config=None, forced=None, clock=None):
+    fetch = fetch or FakeFetch(routes())
+    clock = clock or FakeClock()
+    config = config or make_config()
+    resolver = StopResolver(None, fetch, clock=clock)
+    return TransportService(config, fetch, fixed_now(now), resolver, forced, cache_clock=clock), fetch, clock
+
+
+class OutsideSlotTest(unittest.TestCase):
+    def test_no_network_call_outside_slot(self):
+        svc, fetch, _ = service(AFTERNOON)
+        data = svc.snapshot()
+        self.assertFalse(data["active"])
+        self.assertEqual(data["panels"], [])
+        self.assertEqual(data["next_slot"]["name"], "Soir")
+        self.assertEqual(data["next_slot"]["starts_at"], "17:00")
+        self.assertEqual(fetch.calls, [])
+
+    def test_forced_slot(self):
+        svc, _, _ = service(AFTERNOON, forced="Matin")
+        data = svc.snapshot()
+        self.assertTrue(data["active"])
+        self.assertTrue(data["slot"]["forced"])
+
+
+class ActiveSlotTest(unittest.TestCase):
+    def test_panels(self):
+        svc, fetch, _ = service()
+        data = svc.snapshot()
+        self.assertTrue(data["active"])
+        self.assertEqual(data["slot"]["name"], "Matin")
+        self.assertEqual(data["slot"]["ends_at"], "10:00")
+        self.assertEqual(data["slot"]["ends_at_iso"], "2026-12-09T10:00:00+01:00")
+        self.assertFalse(data["slot"]["forced"])
+        u, n = data["panels"]
+        self.assertEqual((u["line"], u["color"], u["direction"]), ("U", "#B90845", "La Défense"))
+        self.assertEqual(len(u["departures"]), 4)
+        self.assertEqual(u["departures"][0]["expected"], "2026-12-09T07:42:00+01:00")
+        self.assertEqual(n["departures"][0]["status"], "delayed")
+        self.assertEqual(n["traffic"]["level"], "disrupted")
+        self.assertIsNone(u["error"])
+        self.assertFalse(u["stale"])
+        # Une seule requête pour les deux cartes de La Verrière, avec la clé en en-tête.
+        self.assertEqual(fetch.count("stop-monitoring"), 1)
+        url, headers = [c for c in fetch.calls if "stop-monitoring" in c[0]][0]
+        self.assertIn("STIF%3AStopArea%3ASP%3A43147%3A", url)
+        self.assertEqual(headers["apikey"], "test-key-123456")
+
+    def test_cache_30s(self):
+        svc, fetch, clock = service()
+        svc.snapshot()
+        clock.advance(29)
+        svc.snapshot()
+        self.assertEqual(fetch.count("stop-monitoring"), 1)
+        clock.advance(2)
+        svc.snapshot()
+        self.assertEqual(fetch.count("stop-monitoring"), 2)
+        self.assertEqual(fetch.count("line_reports"), 2)  # U et N, cache de 2 min
+
+    def test_network_error_keeps_data_and_marks_stale(self):
+        svc, fetch, clock = service()
+        first = svc.snapshot()["panels"][0]
+        clock.advance(31)
+        fetch.routes["stop-monitoring"] = HttpError("Connexion impossible")
+        panel = svc.snapshot()["panels"][0]
+        self.assertTrue(panel["stale"])
+        self.assertEqual(panel["departures"], first["departures"])
+        self.assertEqual(panel["updated_at"], first["updated_at"])
+        self.assertIsNone(panel["error"])
+
+    def test_network_error_without_data(self):
+        fetch = FakeFetch(routes())
+        fetch.routes["stop-monitoring"] = HttpError("Connexion impossible")
+        fetch.routes["line_reports"] = HttpError("Connexion impossible")
+        svc, _, _ = service(fetch=fetch)
+        panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["error"], MSG_OFFLINE)
+        self.assertIsNone(panel["traffic"])
+
+    def test_missing_key(self):
+        config = make_config(prim={"api_key": ""})
+        svc, fetch, _ = service(config=config)
+        panels = svc.snapshot()["panels"]
+        self.assertEqual(panels[0]["error"], MSG_NO_KEY)
+        self.assertEqual(fetch.calls, [])
+
+    def test_rejected_key(self):
+        fetch = FakeFetch(routes())
+        fetch.routes["stop-monitoring"] = HttpError("HTTP 401", status=401)
+        svc, _, _ = service(fetch=fetch)
+        self.assertEqual(svc.snapshot()["panels"][0]["error"], MSG_BAD_KEY)
+
+    def test_rate_limit_spaces_calls(self):
+        fetch = FakeFetch(routes())
+        fetch.routes["stop-monitoring"] = RateLimited("429", status=429)
+        svc, _, clock = service(fetch=fetch)
+        panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["notice"], MSG_QUOTA)
+        clock.advance(31)
+        svc.snapshot()
+        self.assertEqual(fetch.count("stop-monitoring"), 1)  # attente portée à 60 s
+        clock.advance(30)
+        svc.snapshot()
+        self.assertEqual(fetch.count("stop-monitoring"), 2)
+
+    def test_station_lookup(self):
+        svc, fetch, _ = service(paris(2026, 12, 9, 18, 0))
+        fetch.routes["zones-d-arrets"] = {"results": [
+            {"zdaid": "470549", "zdaname": "La Défense", "zdatown": "Puteaux", "zdatype": "railStation"},
+            {"zdaid": "43238", "zdaname": "Gare Montparnasse", "zdatown": "Paris 15e", "zdatype": "railStation"},
+        ]}
+        svc.snapshot()
+        urls = [url for url, _ in fetch.calls if "stop-monitoring" in url]
+        self.assertTrue(any("470549" in u for u in urls))
+        self.assertTrue(any("43238" in u for u in urls))
+
+    def test_station_not_found(self):
+        svc, fetch, _ = service(paris(2026, 12, 9, 18, 0))
+        fetch.routes["zones-d-arrets"] = {"results": []}
+        panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["error"], "Gare introuvable : « La Défense »")
+
+    def test_refresh_and_health(self):
+        svc, fetch, _ = service()
+        svc.snapshot()
+        svc.refresh()
+        svc.snapshot()
+        self.assertEqual(fetch.count("stop-monitoring"), 2)
+        health = svc.health()
+        self.assertIn("departures:43147", health)
+        self.assertIsNotNone(health["departures:43147"]["last_success"])
+
+    def test_check_report(self):
+        fetch = FakeFetch(routes())
+        report = check_report(make_config(), fetch, StopResolver(None, fetch), MORNING)
+        self.assertIn("La Verrière", report)
+        self.assertIn("[Matin] ligne U vers La Défense : 4 départ(s) retenu(s)", report)
+        self.assertEqual(check_report(make_config(prim={"api_key": ""}), fetch, None, MORNING), MSG_NO_KEY)
+
+
+if __name__ == "__main__":
+    unittest.main()

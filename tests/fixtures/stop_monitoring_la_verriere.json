@@ -1,0 +1,653 @@
+{
+ "Siri": {
+  "ServiceDelivery": {
+   "ResponseTimestamp": "2026-12-09T06:38:05.456Z",
+   "ProducerRef": "IVTR_HET",
+   "ResponseMessageIdentifier": "IVTR_HET:ResponseMessage::x:LOC",
+   "StopMonitoringDelivery": [
+    {
+     "ResponseTimestamp": "2026-12-09T06:38:05.456Z",
+     "Version": "2.0",
+     "Status": "true",
+     "MonitoredStopVisit": [
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::U1:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01741:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::U1:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": true,
+         "DestinationDisplay": [
+          {
+           "value": "La Défense"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T06:42:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T06:42:00.000Z",
+         "DepartureStatus": "onTime",
+         "DeparturePlatformName": {
+          "value": "2"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "DEFI"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::N1:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01736:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::N1:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "Paris Montparnasse"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "Paris Montparnasse"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "Paris Montparnasse"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T06:45:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T06:48:00.000Z",
+         "DepartureStatus": "delayed",
+         "DeparturePlatformName": {
+          "value": "1"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "PALO"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::U2:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01741:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::U2:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "La Defense"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "La Defense"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "La Defense"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T06:57:00Z",
+         "ExpectedDepartureTime": "2026-12-09T06:57:00Z",
+         "DepartureStatus": "onTime",
+         "DeparturePlatformName": {
+          "value": "2"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "DEFI"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::N2:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01736:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::N2:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "Paris Montparnasse"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "Paris Montparnasse"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "Paris Montparnasse"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T07:00:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T07:00:00.000Z",
+         "DepartureStatus": "onTime",
+         "DeparturePlatformName": {
+          "value": "1"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "PALO"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::N3:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01736:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::N3:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "Rambouillet"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "Rambouillet"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "Rambouillet"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T06:50:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T06:50:00.000Z",
+         "DepartureStatus": "onTime",
+         "DeparturePlatformName": {
+          "value": "3"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "RAMI"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::U3:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01741:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::U3:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "La Verrière"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "La Verrière"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "AimedArrivalTime": "2026-12-09T06:52:00.000Z",
+         "ExpectedArrivalTime": "2026-12-09T06:52:00.000Z",
+         "ArrivalStatus": "onTime"
+        }
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::N4:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01736:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::N4:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "Paris Montparnasse"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "Paris Montparnasse"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "Paris Montparnasse"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T07:15:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T07:15:00.000Z",
+         "DepartureStatus": "cancelled",
+         "DeparturePlatformName": {
+          "value": "1"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "PALO"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::U4:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01741:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::U4:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "La Défense"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T07:12:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T07:12:00.000Z",
+         "DepartureStatus": "onTime"
+        },
+        "JourneyNote": [
+         {
+          "value": "DEFI"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::U0:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01741:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::U0:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "La Défense"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T06:20:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T06:20:00.000Z",
+         "DepartureStatus": "onTime",
+         "DeparturePlatformName": {
+          "value": "2"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "DEFI"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::N5:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01736:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::N5:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "Dreux"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "Dreux"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "Dreux"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T07:05:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T07:05:00.000Z",
+         "DepartureStatus": "onTime"
+        },
+        "JourneyNote": [
+         {
+          "value": "DOVA"
+         }
+        ]
+       }
+      },
+      {
+       "RecordedAtTime": "2026-12-09T06:38:05.123Z",
+       "ItemIdentifier": "SNCF_ACCES_CLOUD:Item::U5:LOC",
+       "MonitoringRef": {
+        "value": "STIF:StopPoint:Q:41352:"
+       },
+       "MonitoredVehicleJourney": {
+        "LineRef": {
+         "value": "STIF:Line::C01741:"
+        },
+        "OperatorRef": {
+         "value": "SNCF_ACCES_CLOUD:Operator::SNCF:"
+        },
+        "FramedVehicleJourneyRef": {
+         "DataFrameRef": {
+          "value": "any"
+         },
+         "DatedVehicleJourneyRef": "SNCF_ACCES_CLOUD:VehicleJourney::U5:LOC"
+        },
+        "DirectionName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "DestinationRef": {
+         "value": "STIF:StopPoint:Q:00000:"
+        },
+        "DestinationName": [
+         {
+          "value": "La Défense"
+         }
+        ],
+        "VehicleJourneyName": [],
+        "MonitoredCall": {
+         "StopPointName": [
+          {
+           "value": "La Verrière"
+          }
+         ],
+         "VehicleAtStop": false,
+         "DestinationDisplay": [
+          {
+           "value": "La Défense"
+          }
+         ],
+         "AimedDepartureTime": "2026-12-09T07:27:00.000Z",
+         "ExpectedDepartureTime": "2026-12-09T07:27:30.000Z",
+         "DepartureStatus": "onTime",
+         "DeparturePlatformName": {
+          "value": "2"
+         }
+        },
+        "JourneyNote": [
+         {
+          "value": "DEFI"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

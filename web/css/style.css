@@ -1,0 +1,552 @@
+/* ──────────────────────────────────────────────────────────────
+   Quai — feuille de style
+   Tout est en rem : la taille de base suit l'écran (16 px en 800×480,
+   24 px en 1280×720), le même rendu s'adapte donc aux deux écrans.
+   Animations uniquement sur transform et opacity (fluide sur le Pi).
+   ────────────────────────────────────────────────────────────── */
+
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+/* Couleurs du halo animables (transition douce quand la météo change). */
+@property --halo-a { syntax: "<color>"; inherits: true; initial-value: rgba(70, 110, 200, 0.16); }
+@property --halo-b { syntax: "<color>"; inherits: true; initial-value: rgba(40, 60, 120, 0.10); }
+
+:root {
+  /* Palette */
+  --bg: #0B0E14;
+  --card: rgba(255, 255, 255, 0.045);
+  --card-press: rgba(255, 255, 255, 0.08);
+  --card-border: rgba(255, 255, 255, 0.07);
+  --sheet: #131823;
+  --text: #EEF1F7;
+  --text-2: #8A93A6;
+  --text-3: #5E6678;
+  --ok: #3DDC97;
+  --warn: #FFB547;
+  --bad: #FF5C6C;
+
+  /* Espacements et formes */
+  --gap: 0.75rem;
+  --pad: 1rem;
+  --radius: 1.25rem;          /* 20 px à 800×480 */
+  --radius-s: 0.625rem;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+
+  /* Typographie (base 800×480) */
+  --fs-clock: 4.5rem;         /* 72 px */
+  --fs-clock-big: 10rem;      /* 160 px */
+  --fs-wait-first: 2rem;      /* 32 px */
+  --fs-temp: 3rem;            /* 48 px */
+  --fs-body: 0.9375rem;       /* 15 px */
+  --fs-small: 0.75rem;        /* 12 px */
+}
+
+html {
+  font-size: min(2vw, 3.333vh); /* 16 px en 800×480, 24 px en 1280×720 */
+  background: var(--bg);
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--bg);
+  font-family: "Inter", system-ui, sans-serif;
+  font-size: var(--fs-body);
+  font-feature-settings: "tnum" 1, "cv11" 1; /* chiffres à chasse fixe : rien ne « saute » */
+  font-variant-numeric: tabular-nums;
+  font-optical-sizing: auto;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.hide-cursor, body.hide-cursor * { cursor: none !important; }
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-align: inherit;
+}
+
+/* Retour visuel immédiat à l'appui (pas d'effet au survol : écran tactile). */
+.tap { transition: transform 120ms ease, background-color 120ms ease; }
+.tap:active { transform: scale(0.98); }
+.card.tap:active { background-color: var(--card-press); }
+
+/* ───────────── Fond : halo selon la météo et le moment ───────────── */
+
+.sky {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 30rem at 12% -10%, var(--halo-a), transparent 70%),
+    radial-gradient(50rem 30rem at 100% 110%, var(--halo-b), transparent 70%);
+  transition: --halo-a 3s ease, --halo-b 3s ease;
+}
+body[data-sky="clear"]      { --halo-a: rgba(255, 181, 71, 0.16); --halo-b: rgba(61, 139, 255, 0.12); }
+body[data-sky="day"]        { --halo-a: rgba(120, 160, 230, 0.14); --halo-b: rgba(61, 139, 255, 0.08); }
+body[data-sky="cloudy"]     { --halo-a: rgba(150, 165, 195, 0.13); --halo-b: rgba(90, 105, 140, 0.10); }
+body[data-sky="rain"]       { --halo-a: rgba(61, 139, 255, 0.16); --halo-b: rgba(40, 80, 160, 0.12); }
+body[data-sky="night-rain"] { --halo-a: rgba(40, 80, 170, 0.14); --halo-b: rgba(20, 40, 90, 0.12); }
+body[data-sky="night"]      { --halo-a: rgba(80, 70, 180, 0.14); --halo-b: rgba(30, 40, 100, 0.12); }
+body[data-sky="storm"]      { --halo-a: rgba(150, 90, 220, 0.16); --halo-b: rgba(255, 181, 71, 0.06); }
+body[data-sky="snow"]       { --halo-a: rgba(210, 230, 255, 0.14); --halo-b: rgba(140, 170, 220, 0.10); }
+
+/* ───────────── Dispositions (fondu de 400 ms) ───────────── */
+
+.app { position: fixed; inset: 0; }
+
+.layout {
+  position: absolute;
+  inset: 0;
+  padding: var(--pad);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 400ms ease, visibility 0s linear 400ms;
+}
+.app[data-layout="commute"] .layout--commute,
+.app[data-layout="ambient"] .layout--ambient {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 400ms ease, visibility 0s;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+}
+
+/* ───────────── Horloge et date ───────────── */
+
+.clock {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-height: 3rem;
+  font-size: var(--fs-clock);
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.clock__s {
+  font-size: 0.3em;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-2);
+}
+.clock--big {
+  font-size: var(--fs-clock-big);
+  font-weight: 200;
+  letter-spacing: -0.045em;
+  justify-content: center;
+}
+.clock--big .clock__s { font-size: 0.18em; }
+
+.date {
+  margin-top: 0.4rem;
+  font-size: 1.0625rem;
+  color: var(--text-2);
+}
+.date--big { font-size: 1.5rem; text-align: center; margin-top: 0.6rem; }
+
+/* ───────────── Disposition « Trajet » ───────────── */
+
+.layout--commute {
+  display: grid;
+  grid-template-columns: 42fr 58fr;
+  gap: var(--gap);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0.25rem 0.25rem 0;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 3rem;            /* cible tactile ≥ 48 px */
+  min-width: 3rem;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+  align-self: flex-start;
+}
+.status i, .traffic i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.status--ok i { background: var(--ok); }
+.status--warn { color: var(--warn); }
+.status--bad { color: var(--bad); }
+.status--busy i { background: var(--text-2); animation: pulse 1s ease-in-out infinite; }
+
+/* Bloc météo */
+.wx {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  min-height: 0;
+  margin-top: 1rem;
+  padding: 0.85rem 1rem 0.9rem;
+}
+.wx__now { display: flex; align-items: center; gap: 0.6rem; }
+.wx__now .ico { width: 3.75rem; height: 3.75rem; flex: none; }
+.wx__temp { font-size: var(--fs-temp); font-weight: 300; line-height: 1; letter-spacing: -0.03em; }
+.wx__label { font-size: var(--fs-body); font-weight: 500; }
+.wx__feels { font-size: 0.8125rem; color: var(--text-2); margin-top: 0.1rem; }
+.wx__meta {
+  display: flex;
+  gap: 0.9rem;
+  margin-top: 0.4rem;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.wx__meta b { color: var(--text); font-weight: 500; }
+.wx__today {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-s);
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+.wx__today b { color: var(--text); font-weight: 500; }
+.hours {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  margin-top: 0.5rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--card-border);
+  text-align: center;
+}
+.hour { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; }
+.hour__t { font-size: var(--fs-small); color: var(--text-2); }
+.hour .ico { width: 1.75rem; height: 1.75rem; }
+.hour__v { font-size: 0.875rem; font-weight: 500; }
+
+.placeholder {
+  margin: auto;
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  text-align: center;
+}
+.placeholder--warn { color: var(--warn); }
+.placeholder--bad { color: var(--bad); }
+
+/* Cartes de ligne */
+.lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+}
+.line {
+  --line: #8A93A6;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0.7rem 0.9rem 0.6rem;
+  overflow: hidden;
+}
+.line__head { display: flex; align-items: center; gap: 0.65rem; }
+.badge {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: none;
+  border-radius: 0.5rem;
+  background: var(--line);
+  color: #fff;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.line__dir { min-width: 0; flex: 1; }
+.line__to {
+  font-size: 1rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.line__from { font-size: var(--fs-small); color: var(--text-2); }
+
+.traffic {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.traffic--ok i { background: var(--ok); }
+.traffic--warn { color: var(--warn); }
+.traffic--bad { color: var(--bad); }
+
+.line__leave {
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ok);
+}
+.line__note {
+  margin-top: auto;
+  padding-top: 0.25rem;
+  font-size: var(--fs-small);
+  color: var(--warn);
+}
+
+.deps {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+}
+.lined .deps { justify-content: flex-start; }
+.dep {
+  display: grid;
+  grid-template-columns: 6.7rem 5.4rem 1fr;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  padding: 0.18rem 0;
+}
+.dep + .dep { border-top: 1px solid rgba(255, 255, 255, 0.04); }
+.dep__wait { font-size: 1.375rem; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+.dep__time { font-size: var(--fs-body); color: var(--text-2); white-space: nowrap; }
+.dep__time s { color: var(--text-3); margin-right: 0.3rem; font-size: 0.85em; }
+.dep__extra {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+  overflow: hidden;
+}
+.chip {
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.4rem;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+}
+.chip--late { background: rgba(255, 181, 71, 0.16); color: var(--warn); }
+.mission { font-size: 0.6875rem; letter-spacing: 0.06em; color: var(--text-3); }
+
+.dep--first .dep__wait { font-size: var(--fs-wait-first); font-weight: 700; }
+.dep--first .dep__time { color: var(--text); }
+.dep--first { padding-bottom: 0.3rem; }
+.dep--late .dep__time span { color: var(--warn); }
+.dep--cancelled .dep__wait,
+.dep--cancelled .dep__time { color: var(--bad); }
+.dep--cancelled .dep__time { text-decoration: line-through; }
+.dep--cancelled .dep__wait { font-size: 1.05rem; }
+.dep--first.dep--cancelled .dep__wait { font-size: 1.375rem; }
+.dep--missed { opacity: 0.35; }
+.dep--now .dep__wait, .dep--at_stop .dep__wait { color: var(--ok); }
+.dep--timeonly .dep__wait { color: var(--text-2); }
+.is-new { animation: fade-in 200ms ease both; }
+
+/* ───────────── Disposition « Ambiance » ───────────── */
+
+.layout--ambient {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+.ambient__top { display: flex; justify-content: space-between; align-items: center; }
+.ambient__hint { font-size: 0.875rem; color: var(--text-2); padding-right: 0.25rem; }
+.ambient__center {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  margin-top: -1.5rem;
+}
+
+.forecast {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0.4rem 0.2rem;
+}
+.forecast__now { display: flex; align-items: center; gap: 0.6rem; padding-right: 1.2rem; }
+.forecast__now .ico { width: 3.25rem; height: 3.25rem; }
+.forecast__temp { font-size: 2.5rem; font-weight: 300; line-height: 1; }
+.forecast__label { font-size: var(--fs-body); color: var(--text-2); max-width: 9rem; }
+.forecast__days {
+  display: flex;
+  flex: 1;
+  justify-content: space-between;
+  border-left: 1px solid var(--card-border);
+  padding-left: 1rem;
+}
+.fday { display: flex; align-items: center; gap: 0.45rem; }
+.fday .ico { width: 2.1rem; height: 2.1rem; }
+.fday__d { font-size: 0.875rem; color: var(--text-2); width: 2.1rem; }
+.fday__t { font-size: 0.9375rem; }
+.fday__t small { color: var(--text-2); font-size: 0.8125rem; }
+
+/* ───────────── Panneaux de détail ───────────── */
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms ease;
+}
+.sheet {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0;
+  height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet);
+  border: 1px solid var(--card-border);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  box-shadow: 0 -1rem 3rem rgba(0, 0, 0, 0.5);
+  transform: translateY(105%);
+  transition: transform 280ms var(--ease-out);
+  will-change: transform;
+}
+body.sheet-open .backdrop { opacity: 1; pointer-events: auto; }
+body.sheet-open .sheet { transform: translateY(var(--drag, 0px)); }
+.sheet.is-dragging { transition: none; }
+
+.sheet__grip {
+  width: 2.5rem;
+  height: 0.3rem;
+  margin: 0.5rem auto 0;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.18);
+  flex: none;
+}
+.sheet__close {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+}
+.sheet__close svg { width: 1.25rem; height: 1.25rem; stroke: var(--text-2); stroke-width: 2.2; stroke-linecap: round; fill: none; }
+.sheet__close:active { background: var(--card-press); }
+.sheet__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.3rem 1.25rem 1rem;
+}
+.sheet__body::-webkit-scrollbar { display: none; }
+
+.sheet-title { display: flex; align-items: center; gap: 0.75rem; min-height: 3rem; padding-right: 3rem; }
+.sheet-title h2 { margin: 0; font-size: 1.25rem; font-weight: 600; }
+.sheet-title p { margin: 0; font-size: var(--fs-small); color: var(--text-2); }
+.sheet-title .traffic { margin-left: auto; }
+.section-title {
+  margin: 0.7rem 0 0.4rem;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+
+/* Détail météo */
+.wxd-now { display: flex; align-items: center; gap: 0.8rem; }
+.wxd-now .ico { width: 3.5rem; height: 3.5rem; }
+.wxd-now .wx__temp { font-size: 2.75rem; }
+.wxd-now__meta { margin-left: auto; display: flex; gap: 1.2rem; font-size: 0.8125rem; color: var(--text-2); }
+.wxd-now__meta b { display: block; color: var(--text); font-size: var(--fs-body); font-weight: 500; }
+.wxd-hours { display: grid; grid-template-columns: repeat(12, 1fr); text-align: center; }
+.wxd-hours .hour .ico { width: 2rem; height: 2rem; }
+.rain { font-size: 0.6875rem; color: #7CC4FF; min-height: 1em; }
+.wxd-days { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.5rem; }
+.wxd-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.5rem 0.25rem;
+  background: var(--card);
+  border-radius: var(--radius-s);
+}
+.wxd-day .ico { width: 2.25rem; height: 2.25rem; }
+.wxd-day__d { font-size: 0.8125rem; color: var(--text-2); }
+.wxd-sun { display: flex; gap: 1.5rem; margin-top: 0.8rem; font-size: 0.8125rem; color: var(--text-2); }
+.wxd-sun b { color: var(--text); font-weight: 500; }
+
+/* Détail ligne */
+.lined { display: grid; grid-template-columns: 1fr; gap: 1.25rem; }
+.lined--msgs { grid-template-columns: 11fr 9fr; }
+.lined .dep { grid-template-columns: 7rem 6rem 1fr; padding: 0.3rem 0; }
+.msg { padding: 0.65rem 0.8rem; border-radius: var(--radius-s); background: var(--card); margin-bottom: 0.5rem; }
+.msg h3 { margin: 0 0 0.3rem; font-size: 0.875rem; font-weight: 600; }
+.msg p { margin: 0; font-size: 0.8125rem; color: var(--text-2); white-space: pre-line; }
+.msg--disrupted h3 { color: var(--bad); }
+.msg--info h3 { color: var(--warn); }
+
+/* ───────────── Mode nuit ───────────── */
+
+.veil {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 7, 0, 0.7); /* ≈ 30 % de luminosité, teinte légèrement chaude */
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.2s ease;
+}
+body.is-dimmed .veil { opacity: 1; pointer-events: auto; }
+
+/* ───────────── Animations ───────────── */
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pulse { 50% { opacity: 0.3; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

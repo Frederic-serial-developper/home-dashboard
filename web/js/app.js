@@ -1,0 +1,578 @@
+/**
+ * Quai — orchestration de l'interface : chargement des données, rendu, interactions.
+ *
+ * Principes :
+ * - L'horloge et les décomptes sont recalculés chaque seconde côté écran,
+ *   sans attendre le serveur.
+ * - Le DOM n'est modifié que si le HTML produit a changé (aucune fuite, peu de travail).
+ * - En cas de coupure, les dernières données restent affichées avec leur date.
+ * @module app
+ */
+
+import * as L from './lib.js';
+import { icon, installIcons } from './icons.js';
+
+const WEATHER_POLL_MS = 60_000;      // le serveur garde la météo 10 min en cache
+const CONFIG_POLL_MS = 60_000;       // détecte un redémarrage du serveur (mise à jour)
+const RETRY_MS = 5_000;
+const SHEET_TIMEOUT_MS = 30_000;     // un panneau se referme seul après 30 s
+const WAKE_MS = 60_000;              // un toucher en mode nuit rallume 60 s
+const SWIPE_CLOSE_PX = 70;
+
+const state = {
+  config: null,
+  instance: null,
+  weather: null,
+  transport: null,
+  /** Faux si le serveur local ne répond plus (le Pi lui-même a un souci). */
+  serverOk: true,
+  refreshing: false,
+  /** @type {null | {type: 'weather'} | {type: 'line', index: number}} */
+  sheet: null,
+  sheetTimer: 0,
+  manualDim: false,
+  wakeUntil: 0,
+  /** Identifiants de départs déjà vus, et instant d'apparition des nouveaux (fondu). */
+  seenDeps: new Set(),
+  freshDeps: new Map(),
+  pendingSwitch: false,
+  bootedAt: Date.now(),
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const tz = () => state.config?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+const esc = L.escapeHtml;
+
+/** Remplace le contenu d'un élément seulement s'il a changé. */
+function setHtml(el, html) {
+  if (el && el.__html !== html) {
+    el.innerHTML = html;
+    el.__html = html;
+  }
+}
+
+// ───────────────────────────── Données ─────────────────────────────
+
+async function getJson(path, options = {}) {
+  const response = await fetch(path, { cache: 'no-store', ...options });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+async function loadConfig() {
+  try {
+    const config = await getJson('api/config');
+    if (state.instance && config.instance !== state.instance) {
+      // Le serveur a redémarré (mise à jour ou nouvelle configuration) : on recharge la page.
+      window.location.reload();
+      return;
+    }
+    state.instance = config.instance;
+    state.config = config;
+    document.body.classList.toggle('hide-cursor', !!config.hide_cursor);
+    state.serverOk = true;
+  } catch {
+    state.serverOk = false;
+    if (!state.config) setTimeout(loadConfig, RETRY_MS);
+  }
+}
+
+async function loadWeather() {
+  try {
+    state.weather = await getJson('api/weather');
+    state.serverOk = true;
+  } catch {
+    state.serverOk = false;
+  }
+  renderWeather();
+  renderStatus();
+}
+
+async function loadTransport() {
+  try {
+    const data = await getJson('api/transport');
+    trackNewDepartures(data);
+    state.transport = data;
+    state.serverOk = true;
+  } catch {
+    state.serverOk = false;
+  }
+  state.pendingSwitch = false;
+  renderAll();
+}
+
+/** Note les départs apparus depuis le dernier chargement, pour les faire apparaître en fondu. */
+function trackNewDepartures(data) {
+  const ids = (data.panels || []).flatMap((p) => p.departures.map((d) => `${p.line}|${d.id}`));
+  const firstLoad = state.seenDeps.size === 0;
+  const now = Date.now();
+  for (const id of ids) {
+    if (!state.seenDeps.has(id) && !firstLoad) state.freshDeps.set(id, now);
+  }
+  state.seenDeps = new Set(ids);
+  for (const [id, at] of state.freshDeps) if (now - at > 5_000) state.freshDeps.delete(id);
+}
+
+async function forceRefresh() {
+  if (state.refreshing) return;
+  state.refreshing = true;
+  renderStatus();
+  try {
+    await fetch('api/refresh', { method: 'POST', cache: 'no-store' });
+  } catch { /* le statut affichera « Hors ligne » */ }
+  await Promise.all([loadWeather(), loadTransport()]);
+  state.refreshing = false;
+  renderStatus();
+}
+
+// ───────────────────────────── Rendu ─────────────────────────────
+
+function renderAll() {
+  renderLayout();
+  renderClock();
+  renderWeather();
+  renderLines();
+  renderHint();
+  renderStatus();
+  renderSheet();
+}
+
+function renderLayout() {
+  const active = !!state.transport?.active;
+  $('.app').dataset.layout = active ? 'commute' : 'ambient';
+}
+
+function renderClock() {
+  const now = new Date();
+  const { hm, ss } = L.clockParts(now, tz());
+  const seconds = state.config?.show_seconds !== false ? `<span class="clock__s">${ss}</span>` : '';
+  for (const el of $$('.js-clock')) setHtml(el, `<span class="clock__hm">${hm}</span>${seconds}`);
+  const date = L.formatLongDate(now, tz());
+  for (const el of $$('.js-date')) setHtml(el, esc(date));
+}
+
+function weatherPlaceholder() {
+  if (!state.weather) return '<div class="placeholder">Chargement…</div>';
+  return `<div class="placeholder placeholder--warn">${esc(state.weather.error || 'Connexion indisponible')}</div>`;
+}
+
+function renderWeather() {
+  const w = state.weather;
+  const ready = w && w.current;
+  document.body.dataset.sky = ready ? L.skyTheme(w.current.icon, w.current.is_day) : 'night';
+
+  // Disposition Trajet : conditions actuelles + 6 prochaines heures.
+  setHtml($('.js-wx'), ready ? `
+    <div>
+      <div class="wx__now">
+        ${icon(w.current.icon)}
+        <div class="wx__temp">${L.formatTemp(w.current.temp)}</div>
+        <div>
+          <div class="wx__label">${esc(w.current.label)}</div>
+          <div class="wx__feels">Ressenti ${L.formatTemp(w.current.feels_like)}</div>
+        </div>
+      </div>
+      <div class="wx__meta">
+        <span>Vent <b>${w.current.wind_kmh ?? '–'} km/h</b></span>
+        <span>Humidité <b>${w.current.humidity ?? '–'} %</b></span>
+        <span>Pluie <b>${w.current.rain_prob ?? '–'} %</b></span>
+      </div>
+    </div>
+    ${w.today ? `<div class="wx__today">
+      <span>Aujourd'hui <b>${L.formatTemp(w.today.max)}</b> / ${L.formatTemp(w.today.min)}</span>
+      ${w.sun ? `<span>Coucher <b>${esc(w.sun.sunset)}</b></span>` : ''}
+    </div>` : ''}
+    <div class="hours">${w.hourly.slice(0, 6).map((h) => `
+      <div class="hour">
+        <span class="hour__t">${esc(L.hourLabel(h.time))}</span>
+        ${icon(h.icon)}
+        <span class="hour__v">${L.formatTemp(h.temp)}</span>
+      </div>`).join('')}
+    </div>` : weatherPlaceholder());
+
+  // Disposition Ambiance : conditions actuelles + 5 jours.
+  setHtml($('.js-forecast'), ready ? `
+    <div class="forecast__now">
+      ${icon(w.current.icon)}
+      <div class="forecast__temp">${L.formatTemp(w.current.temp)}</div>
+      <div class="forecast__label">${esc(w.current.label)}</div>
+    </div>
+    <div class="forecast__days">${w.daily.slice(0, 5).map((d) => `
+      <div class="fday">
+        <span class="fday__d">${esc(d.weekday)}</span>
+        ${icon(d.icon)}
+        <span class="fday__t">${L.formatTemp(d.max)} <small>${L.formatTemp(d.min)}</small></span>
+      </div>`).join('')}
+    </div>` : weatherPlaceholder());
+}
+
+function renderHint() {
+  const t = state.transport;
+  const text = t && !t.active ? L.nextSlotText(t.next_slot, new Date(), tz()) : '';
+  setHtml($('.js-hint'), esc(text));
+}
+
+/** Indicateur global : vert « À jour », orange « Données de 14:20 », rouge « Hors ligne ». */
+function renderStatus() {
+  let cls = 'ok';
+  let text = 'À jour';
+  if (state.refreshing) {
+    cls = 'busy';
+    text = 'Mise à jour…';
+  } else if (!state.serverOk) {
+    cls = 'bad';
+    text = 'Hors ligne';
+  } else {
+    const staleTimes = [];
+    if (state.weather?.stale) staleTimes.push(state.weather.updated_at);
+    for (const p of state.transport?.panels || []) if (p.stale) staleTimes.push(p.updated_at);
+    if (staleTimes.length) {
+      cls = 'warn';
+      text = L.staleText(staleTimes.sort()[0], tz());
+    } else if (!state.weather && !state.transport) {
+      cls = 'busy';
+      text = 'Chargement…';
+    }
+  }
+  for (const el of $$('.js-status')) setHtml(el, `<i></i><span>${esc(text)}</span>`);
+  for (const el of $$('.js-status')) el.className = `status tap js-status status--${cls}`;
+}
+
+/**
+ * HTML des lignes de départ d'une carte.
+ * @param {object} panel carte renvoyée par /api/transport
+ * @param {number} limit nombre de départs
+ */
+function departuresHtml(panel, limit, nowMs) {
+  const deps = L.visibleDepartures(panel.departures, nowMs).slice(0, limit);
+  const { missed } = L.reachability(deps, panel.walk_minutes, nowMs);
+  // Données trop anciennes : on n'ose plus de décompte, seulement les heures.
+  const timeOnly = L.isOlderThan(panel.updated_at, nowMs, L.TRAIN_DATA_MAX_AGE_MS);
+  return deps.map((d, i) => {
+    const label = L.departureLabel(d, nowMs);
+    const hm = L.formatHM(d.expected, tz());
+    const late = d.status === 'delayed' && d.aimed;
+    const classes = ['dep', `dep--${label.kind}`];
+    if (i === 0) classes.push('dep--first');
+    if (late) classes.push('dep--late');
+    if (d.status === 'cancelled') classes.push('dep--cancelled');
+    if (missed.has(d.id)) classes.push('dep--missed');
+    if (timeOnly && d.status !== 'cancelled') classes.push('dep--timeonly');
+    const fresh = state.freshDeps.get(`${panel.line}|${d.id}`);
+    if (fresh && nowMs - fresh < 1_000) classes.push('is-new');
+
+    const wait = timeOnly && d.status !== 'cancelled' ? hm : label.text;
+    const time = d.status === 'cancelled'
+      ? L.formatHM(d.aimed || d.expected, tz())
+      : late ? `<s>${L.formatHM(d.aimed, tz())}</s><span>${hm}</span>` : (timeOnly ? '' : hm);
+    const extras = [
+      late ? `<span class="chip chip--late">+${d.delay_min} min</span>` : '',
+      d.platform ? `<span class="chip">Voie ${esc(d.platform)}</span>` : '',
+      d.mission ? `<span class="mission">${esc(d.mission)}</span>` : '',
+    ].join('');
+    return `<li class="${classes.join(' ')}">
+      <span class="dep__wait">${esc(wait)}</span>
+      <span class="dep__time">${time}</span>
+      <span class="dep__extra">${extras}</span>
+    </li>`;
+  }).join('');
+}
+
+function trafficHtml(panel) {
+  const info = L.trafficInfo(panel.traffic?.level);
+  return info ? `<span class="traffic traffic--${info.cls}"><i></i>${info.text}</span>` : '';
+}
+
+/** Contenu d'une carte de ligne (disposition Trajet). */
+function cardHtml(panel, nowMs, limit) {
+  const head = `
+    <header class="line__head">
+      <span class="badge">${esc(panel.line)}</span>
+      <div class="line__dir">
+        <div class="line__to">vers ${esc(panel.direction)}</div>
+        <div class="line__from">depuis ${esc(panel.station)}</div>
+      </div>
+      ${trafficHtml(panel)}
+    </header>`;
+  if (panel.error) {
+    return `${head}<div class="placeholder placeholder--bad">${esc(panel.error)}</div>`;
+  }
+  if (!panel.updated_at) return `${head}<div class="placeholder">Chargement…</div>`;
+  const visible = L.visibleDepartures(panel.departures, nowMs);
+  if (!visible.length) return `${head}<div class="placeholder">Aucun départ prévu dans l'heure</div>`;
+  const { leaveIn } = L.reachability(visible, panel.walk_minutes, nowMs);
+  const leave = leaveIn !== null ? `<div class="line__leave">${esc(L.leaveText(leaveIn))}</div>` : '';
+  const stale = panel.stale || !state.serverOk;
+  const notes = [stale ? L.staleText(panel.updated_at, tz()) : '', panel.notice || ''].filter(Boolean);
+  const note = notes.length ? `<div class="line__note">${esc(notes.join(' · '))}</div>` : '';
+  return `${head}${leave}<ol class="deps">${departuresHtml(panel, limit, nowMs)}</ol>${note}`;
+}
+
+function renderLines() {
+  const container = $('.js-lines');
+  const panels = state.transport?.active ? state.transport.panels : [];
+  // Les cartes restent les mêmes éléments (l'effet d'appui n'est pas interrompu).
+  while (container.children.length > panels.length) container.lastElementChild.remove();
+  while (container.children.length < panels.length) {
+    const card = document.createElement('div');
+    card.className = 'card line tap';
+    card.setAttribute('role', 'button');
+    card.dataset.action = 'line';
+    container.append(card);
+  }
+  const nowMs = Date.now();
+  // Moins de place par carte quand il y en a plus de deux.
+  const limit = panels.length > 2 ? 2 : 3;
+  panels.forEach((panel, index) => {
+    const card = container.children[index];
+    card.dataset.index = String(index);
+    card.style.setProperty('--line', panel.color);
+    setHtml(card, cardHtml(panel, nowMs, limit));
+  });
+}
+
+// ───────────────────────────── Panneaux ─────────────────────────────
+
+function weatherSheetHtml() {
+  const w = state.weather;
+  if (!w?.current) return `<div class="sheet-title"><h2>Météo</h2></div>${weatherPlaceholder()}`;
+  const loc = w.location ? ` — ${esc(w.location)}` : '';
+  return `
+    <div class="sheet-title"><h2>Météo${loc}</h2></div>
+    <div class="wxd-now">
+      ${icon(w.current.icon)}
+      <div class="wx__temp">${L.formatTemp(w.current.temp)}</div>
+      <div>
+        <div class="wx__label">${esc(w.current.label)}</div>
+        <div class="wx__feels">Ressenti ${L.formatTemp(w.current.feels_like)}</div>
+      </div>
+      <div class="wxd-now__meta">
+        <span>Vent<b>${w.current.wind_kmh ?? '–'} km/h</b></span>
+        <span>Humidité<b>${w.current.humidity ?? '–'} %</b></span>
+        <span>Pluie<b>${w.current.rain_prob ?? '–'} %</b></span>
+      </div>
+    </div>
+    <h3 class="section-title">Prochaines heures</h3>
+    <div class="wxd-hours">${w.hourly.slice(0, 12).map((h) => `
+      <div class="hour">
+        <span class="hour__t">${esc(L.hourLabel(h.time))}</span>
+        ${icon(h.icon)}
+        <span class="hour__v">${L.formatTemp(h.temp)}</span>
+        <span class="rain">${h.rain_prob ? `${h.rain_prob} %` : ''}</span>
+      </div>`).join('')}
+    </div>
+    <h3 class="section-title">Prochains jours</h3>
+    <div class="wxd-days">${w.daily.slice(0, 6).map((d) => `
+      <div class="wxd-day">
+        <span class="wxd-day__d">${esc(d.weekday)}</span>
+        ${icon(d.icon)}
+        <span class="fday__t">${L.formatTemp(d.max)} <small>${L.formatTemp(d.min)}</small></span>
+        <span class="rain">${d.rain_prob ? `${d.rain_prob} %` : ''}</span>
+      </div>`).join('')}
+    </div>
+    ${w.sun ? `<div class="wxd-sun"><span>Lever du soleil <b>${esc(w.sun.sunrise)}</b></span>
+      <span>Coucher du soleil <b>${esc(w.sun.sunset)}</b></span></div>` : ''}`;
+}
+
+function lineSheetHtml(panel) {
+  const nowMs = Date.now();
+  const messages = panel.traffic?.messages || [];
+  const title = `
+    <div class="sheet-title" style="--line:${esc(panel.color)}">
+      <span class="badge">${esc(panel.line)}</span>
+      <div><h2>vers ${esc(panel.direction)}</h2><p>depuis ${esc(panel.station)} · ${esc(panel.label)}</p></div>
+      ${trafficHtml(panel)}
+    </div>`;
+  let deps;
+  if (panel.error) deps = `<div class="placeholder placeholder--bad">${esc(panel.error)}</div>`;
+  else if (!L.visibleDepartures(panel.departures, nowMs).length) {
+    deps = '<div class="placeholder">Aucun départ prévu dans l\'heure</div>';
+  } else deps = `<ol class="deps">${departuresHtml(panel, 8, nowMs)}</ol>`;
+  const msgs = messages.map((m) => `
+    <div class="msg msg--${esc(m.level)}">
+      <h3>${esc(m.title)}</h3>
+      ${m.text && m.text !== m.title ? `<p>${esc(m.text)}</p>` : ''}
+    </div>`).join('');
+  const columns = messages.length
+    ? `<div class="lined lined--msgs"><div>${deps}</div><div><h3 class="section-title">Info trafic</h3>${msgs}</div></div>`
+    : `<div class="lined"><div>${deps}</div></div>`;
+  return title + columns;
+}
+
+function renderSheet() {
+  const open = state.sheet !== null;
+  let html = '';
+  if (state.sheet?.type === 'weather') html = weatherSheetHtml();
+  if (state.sheet?.type === 'line') {
+    const panel = state.transport?.active && state.transport.panels[state.sheet.index];
+    if (!panel) {
+      closeSheet();
+      return;
+    }
+    html = lineSheetHtml(panel);
+  }
+  if (open) setHtml($('.js-sheet-body'), html);
+}
+
+function openSheet(sheet) {
+  state.sheet = sheet;
+  $('.js-sheet-body').scrollTop = 0;
+  renderSheet();
+  document.body.classList.add('sheet-open');
+  $('.js-sheet').setAttribute('aria-hidden', 'false');
+  armSheetTimer();
+}
+
+function closeSheet() {
+  state.sheet = null;
+  clearTimeout(state.sheetTimer);
+  document.body.classList.remove('sheet-open');
+  $('.js-sheet').setAttribute('aria-hidden', 'true');
+}
+
+function armSheetTimer() {
+  clearTimeout(state.sheetTimer);
+  if (state.sheet) state.sheetTimer = setTimeout(closeSheet, SHEET_TIMEOUT_MS);
+}
+
+/** Glisser vers le bas pour fermer : au doigt (touch) ou à la souris (développement). */
+function installSwipe() {
+  const sheet = $('.js-sheet');
+  const body = $('.js-sheet-body');
+  let startY = null;
+  let dy = 0;
+
+  const start = (y) => {
+    startY = body.scrollTop <= 0 ? y : null;
+    dy = 0;
+  };
+  const move = (y, event) => {
+    if (startY === null) return;
+    dy = Math.max(0, y - startY);
+    if (dy > 0) {
+      sheet.classList.add('is-dragging');
+      sheet.style.setProperty('--drag', `${dy}px`);
+      if (event.cancelable) event.preventDefault();
+    }
+  };
+  const end = () => {
+    if (startY === null) return;
+    sheet.classList.remove('is-dragging');
+    sheet.style.removeProperty('--drag');
+    if (dy > SWIPE_CLOSE_PX) closeSheet();
+    startY = null;
+  };
+
+  sheet.addEventListener('touchstart', (e) => start(e.touches[0].clientY), { passive: true });
+  sheet.addEventListener('touchmove', (e) => move(e.touches[0].clientY, e), { passive: false });
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+  sheet.addEventListener('mousedown', (e) => start(e.clientY));
+  window.addEventListener('mousemove', (e) => move(e.clientY, e));
+  window.addEventListener('mouseup', end);
+}
+
+// ───────────────────────────── Mode nuit ─────────────────────────────
+
+function updateNight() {
+  const night = state.config?.night_mode;
+  const auto = !!night?.enabled && L.isNightTime(new Date(), tz(), night.start, night.end);
+  const dimmed = state.manualDim || (auto && Date.now() > state.wakeUntil);
+  document.body.classList.toggle('is-dimmed', dimmed);
+}
+
+function wake(event) {
+  // Le toucher qui réveille l'écran ne déclenche rien d'autre.
+  event.preventDefault();
+  event.stopPropagation();
+  if (state.manualDim) state.manualDim = false;
+  else state.wakeUntil = Date.now() + WAKE_MS;
+  updateNight();
+}
+
+// ───────────────────────────── Interactions ─────────────────────────────
+
+function onAction(event) {
+  const target = event.target.closest('[data-action]');
+  if (!target) return;
+  switch (target.dataset.action) {
+    case 'weather': openSheet({ type: 'weather' }); break;
+    case 'line': openSheet({ type: 'line', index: Number(target.dataset.index) }); break;
+    case 'dim':
+      state.manualDim = !state.manualDim;
+      state.wakeUntil = 0;
+      updateNight();
+      break;
+    case 'refresh': forceRefresh(); break;
+    case 'close': closeSheet(); break;
+    default: break;
+  }
+}
+
+function installInteractions() {
+  document.addEventListener('click', onAction);
+  // Toute interaction repousse la fermeture automatique du panneau.
+  document.addEventListener('pointerdown', armSheetTimer, { passive: true });
+  // Pas de menu contextuel, pas de zoom, pas de « tirer pour recharger ».
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+  const veil = $('.js-veil');
+  veil.addEventListener('pointerdown', wake);
+  veil.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
+  installSwipe();
+}
+
+// ───────────────────────────── Boucle principale ─────────────────────────────
+
+function tick() {
+  const now = new Date();
+  renderClock();
+  renderLines();
+  renderHint();
+  updateNight();
+  if (state.sheet?.type === 'line') renderSheet();
+
+  // Basculer à l'heure exacte de début ou de fin de plage, sans attendre le prochain appel.
+  const t = state.transport;
+  const boundary = t?.active ? t.slot?.ends_at_iso : t?.next_slot?.starts_at_iso;
+  if (boundary && now.getTime() >= Date.parse(boundary) && !state.pendingSwitch) {
+    state.pendingSwitch = true;
+    loadTransport();
+  }
+
+  // Un rechargement quotidien (3 h 30) évite toute dérive mémoire du navigateur.
+  const p = L.zonedParts(now, tz());
+  if (p.hour === 3 && p.minute === 30 && p.second === 0 && Date.now() - state.bootedAt > 3_600_000) {
+    window.location.reload();
+  }
+
+  // Prochaine exécution calée sur le changement de seconde.
+  setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+}
+
+/** Paramètre `?sheet=weather` ou `?sheet=line0` : ouvre un panneau (captures d'écran). */
+function openFromUrl() {
+  const sheet = new URLSearchParams(window.location.search).get('sheet');
+  if (sheet === 'weather') openSheet({ type: 'weather' });
+  const match = /^line(\d)$/.exec(sheet || '');
+  if (match) openSheet({ type: 'line', index: Number(match[1]) });
+}
+
+async function start() {
+  installIcons();
+  installInteractions();
+  renderAll();
+  tick();
+  await loadConfig();
+  await Promise.all([loadWeather(), loadTransport()]);
+  openFromUrl();
+  const transportMs = (state.config?.refresh?.transport_s || 30) * 1000;
+  setInterval(loadTransport, transportMs);
+  setInterval(loadWeather, WEATHER_POLL_MS);
+  setInterval(loadConfig, CONFIG_POLL_MS);
+}
+
+start();

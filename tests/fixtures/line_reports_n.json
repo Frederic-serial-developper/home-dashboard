@@ -1,0 +1,146 @@
+{
+ "disruptions": [
+  {
+   "id": "d-block",
+   "status": "active",
+   "cause": "perturbation",
+   "category": "Incidents",
+   "severity": {
+    "name": "bloquante",
+    "effect": "NO_SERVICE",
+    "color": "#FF0000",
+    "priority": 10
+   },
+   "application_periods": [
+    {
+     "begin": "20261209T050000",
+     "end": "20261209T120000"
+    }
+   ],
+   "messages": [
+    {
+     "text": "Ligne N : trafic interrompu entre Plaisir et Rambouillet",
+     "channel": {
+      "name": "titre",
+      "types": [
+       "title"
+      ]
+     }
+    },
+    {
+     "text": "<p>Le trafic est interrompu entre <b>Plaisir - Grignon</b> et Rambouillet en raison d&#39;un incident technique.<br/>Reprise estim&eacute;e : 10h00.</p>",
+     "channel": {
+      "name": "web et applications",
+      "types": [
+       "web",
+       "mobile"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "d-works",
+   "status": "active",
+   "category": "Travaux",
+   "severity": {
+    "name": "information",
+    "effect": "OTHER_EFFECT"
+   },
+   "application_periods": [
+    {
+     "begin": "20261201T000000",
+     "end": "20261231T235900"
+    }
+   ],
+   "messages": [
+    {
+     "text": "<p>Travaux : horaires modifiés le week-end.</p>",
+     "channel": {
+      "types": [
+       "web"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "d-works-dup",
+   "status": "active",
+   "severity": {
+    "name": "information",
+    "effect": "OTHER_EFFECT"
+   },
+   "application_periods": [
+    {
+     "begin": "20261201T000000",
+     "end": "20261231T235900"
+    }
+   ],
+   "messages": [
+    {
+     "text": "<p>Travaux : horaires modifiés le week-end.</p>",
+     "channel": {
+      "types": [
+       "web"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "d-future",
+   "status": "future",
+   "severity": {
+    "name": "perturbée",
+    "effect": "SIGNIFICANT_DELAYS"
+   },
+   "application_periods": [
+    {
+     "begin": "20261212T000000",
+     "end": "20261213T000000"
+    }
+   ],
+   "messages": [
+    {
+     "text": "Mouvement social",
+     "channel": {
+      "types": [
+       "web"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "d-past",
+   "status": "past",
+   "severity": {
+    "name": "bloquante",
+    "effect": "NO_SERVICE"
+   },
+   "messages": [
+    {
+     "text": "Ancien incident",
+     "channel": {
+      "types": [
+       "web"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "line_reports": [
+  {
+   "line": {
+    "id": "line:IDFM:C01736",
+    "code": "N"
+   },
+   "pt_objects": []
+  }
+ ],
+ "pagination": {
+  "total_result": 1
+ }
+}

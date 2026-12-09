@@ -1,0 +1,12 @@
+# Configuration locale (contient la clé API)
+config.toml
+
+# Cache des identifiants de gares
+.cache/
+
+# Captures générées par tools/screenshots.mjs
+screenshots/
+
+__pycache__/
+*.pyc
+.DS_Store

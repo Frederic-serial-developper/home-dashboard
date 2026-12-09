@@ -1,0 +1,279 @@
+"""Service transports : départs et info trafic pour les cartes de la plage active.
+
+- Hors plage horaire, aucun appel à l'API PRIM n'est fait (économie du quota).
+- Les départs sont mis en cache par gare : deux cartes sur la même gare
+  (ex. U et N à La Verrière) ne coûtent qu'un appel.
+- Le filtrage (ligne, destination, départs passés) est refait à chaque
+  requête, à partir des données en cache : les trains partis disparaissent
+  même entre deux rafraîchissements.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+from .cache import CacheResult, TtlCache
+from .config import Config, LineConfig, PanelConfig
+from .http_client import FetchJson, HttpError, RateLimited, build_url
+from .schedule import find_active_slot, find_next_slot
+from .siri import Departure, SiriError, all_departures, filter_departures, summarize
+from .stops import StopNotFound, StopResolver
+from .traffic import parse_line_reports
+
+log = logging.getLogger(__name__)
+
+MSG_NO_KEY = "Clé API PRIM manquante — voir config.toml"
+MSG_BAD_KEY = "Clé API PRIM refusée — voir config.toml"
+MSG_OFFLINE = "Connexion indisponible"
+MSG_QUOTA = "Quota API dépassé — rafraîchissements espacés"
+DETAIL_LIMIT = 8
+
+
+def stop_monitoring_url(base_url: str, stop_area_id: str) -> str:
+    """URL « Prochains passages » pour une zone d'arrêt.
+
+    Depuis le 13/03/2025, IDFM impose l'interrogation par zone d'arrêt
+    (``STIF:StopArea:SP:<ZdAId>:``) pour les données SNCF.
+    """
+    return build_url(f"{base_url}/stop-monitoring", {"MonitoringRef": f"STIF:StopArea:SP:{stop_area_id}:"})
+
+
+def line_reports_url(base_url: str, line_code: str) -> str:
+    """URL « Messages info trafic v2 » pour une ligne (``line:IDFM:Cxxxxx``)."""
+    return f"{base_url}/v2/navitia/line_reports/lines/line%3AIDFM%3A{line_code}/line_reports"
+
+
+def describe_error(error: Optional[Exception]) -> str:
+    """Message court, compréhensible, pour une erreur d'appel."""
+    if isinstance(error, RateLimited):
+        return MSG_QUOTA
+    if isinstance(error, HttpError):
+        if error.status in (401, 403):
+            return MSG_BAD_KEY
+        if error.status is None:
+            return MSG_OFFLINE
+        return f"Service PRIM indisponible (HTTP {error.status})"
+    if isinstance(error, SiriError):
+        return str(error)
+    return "Données de passage illisibles" if error else MSG_OFFLINE
+
+
+class TransportService:
+    """Construit la réponse de ``GET /api/transport``.
+
+    :param fetch: fonction de téléchargement (remplaçable dans les tests).
+    :param now: horloge renvoyant l'heure courante avec fuseau.
+    :param resolver: recherche des identifiants de gare.
+    :param forced_slot: nom d'une plage à afficher quelle que soit l'heure.
+    :param cache_clock: horloge des caches (epoch), pour les tests.
+    """
+
+    def __init__(
+        self,
+        config: Config,
+        fetch: FetchJson,
+        now: Callable[[], datetime],
+        resolver: StopResolver,
+        forced_slot: Optional[str] = None,
+        cache_clock: Optional[Callable[[], float]] = None,
+    ) -> None:
+        self._config = config
+        self._fetch = fetch
+        self._now = now
+        self._resolver = resolver
+        self._forced = forced_slot
+        self._cache_kwargs = {"clock": cache_clock} if cache_clock else {}
+        self._departures: Dict[str, TtlCache[List[Departure]]] = {}
+        self._traffic: Dict[str, TtlCache[Any]] = {}
+        self._warned: Set[Tuple[str, str]] = set()
+
+    # ───────────── Réponse principale ─────────────
+
+    def snapshot(self) -> Dict[str, Any]:
+        """Données pour ``GET /api/transport``."""
+        now = self._now()
+        active = find_active_slot(self._config.slots, now, self._forced)
+        if active is None:
+            upcoming = find_next_slot(self._config.slots, now)
+            return {
+                "updated_at": now.isoformat(),
+                "active": False,
+                "slot": None,
+                "next_slot": None if upcoming is None else {
+                    "name": upcoming.slot.name,
+                    "starts_at": upcoming.starts_at.strftime("%H:%M"),
+                    "starts_at_iso": upcoming.starts_at.isoformat(),
+                },
+                "panels": [],
+            }
+        return {
+            "updated_at": now.isoformat(),
+            "active": True,
+            "slot": {"name": active.slot.name, "ends_at": active.ends_at.strftime("%H:%M"),
+                     "ends_at_iso": active.ends_at.isoformat(), "forced": active.forced},
+            "next_slot": None,
+            "panels": [self._panel(panel, now) for panel in active.slot.panels],
+        }
+
+    def refresh(self) -> None:
+        """Force le rechargement de toutes les sources au prochain accès."""
+        for cache in list(self._departures.values()) + list(self._traffic.values()):
+            cache.invalidate()
+
+    def health(self) -> Dict[str, Any]:
+        """État de chaque source pour ``/api/health``."""
+        tz = self._config.tz
+
+        def describe(cache: TtlCache) -> Dict[str, Any]:
+            state = cache.peek()
+            return {
+                "last_success": datetime.fromtimestamp(state.updated_at, tz).isoformat()
+                if state.updated_at else None,
+                "last_error": str(state.error) if state.error else None,
+            }
+
+        sources = {f"departures:{k}": describe(c) for k, c in self._departures.items()}
+        sources.update({f"traffic:{k}": describe(c) for k, c in self._traffic.items()})
+        return sources
+
+    # ───────────── Construction d'une carte ─────────────
+
+    def _panel(self, panel: PanelConfig, now: datetime) -> Dict[str, Any]:
+        line = self._config.lines[panel.line]
+        data: Dict[str, Any] = {
+            "line": line.id,
+            "label": line.label,
+            "color": line.color,
+            "station": panel.station,
+            "direction": panel.direction,
+            "walk_minutes": panel.walk_minutes,
+            "traffic": None,
+            "departures": [],
+            "error": None,
+            "notice": None,
+            "stale": False,
+            "updated_at": None,
+        }
+        if not self._config.prim.has_key:
+            data["error"] = MSG_NO_KEY
+            return data
+
+        data["traffic"] = self._traffic_report(line, now)
+
+        try:
+            stop_id = self._resolver.resolve(panel.station, panel.stop_area_id)
+        except StopNotFound as exc:
+            data["error"] = str(exc)
+            return data
+        except (HttpError, ValueError) as exc:
+            log.warning("Recherche de la gare « %s » impossible : %s", panel.station, exc)
+            data["error"] = f"{MSG_OFFLINE} (recherche de la gare « {panel.station} »)"
+            return data
+
+        result = self._departures_cache(stop_id).get(lambda: self._load_departures(stop_id))
+        if result.error is not None:
+            log.warning("Départs %s (%s) : %s", panel.station, stop_id, result.error)
+        if result.rate_limited:
+            data["notice"] = MSG_QUOTA
+        if result.value is None:
+            data["error"] = describe_error(result.error)
+            return data
+
+        parsed = filter_departures(
+            result.value,
+            line_code=line.line_ref,
+            destination_match=panel.destination_match,
+            now=now,
+            limit=DETAIL_LIMIT,
+        )
+        if not parsed.line_filter_applied and (stop_id, line.line_ref) not in self._warned:
+            self._warned.add((stop_id, line.line_ref))
+            log.warning(
+                "Aucun train de la ligne %s (%s) à %s : filtre par destination seul. "
+                "Vérifiez line_ref avec « python3 -m quai --check ».",
+                line.id, line.line_ref, panel.station,
+            )
+        data.update(
+            departures=[d.to_dict(self._config.tz) for d in parsed.departures],
+            stale=result.stale,
+            updated_at=datetime.fromtimestamp(result.updated_at, self._config.tz).isoformat(),
+        )
+        return data
+
+    def _traffic_report(self, line: LineConfig, now: datetime) -> Optional[Dict[str, Any]]:
+        cache = self._traffic.get(line.line_ref)
+        if cache is None:
+            cache = self._traffic[line.line_ref] = TtlCache(self._config.refresh.traffic_s, **self._cache_kwargs)
+
+        def load() -> Any:
+            payload = self._fetch(line_reports_url(self._config.prim.base_url, line.line_ref),
+                                  self._headers(), 8.0)
+            parse_line_reports(payload, now)  # valide la réponse avant de la garder
+            return payload
+
+        result: CacheResult[Any] = cache.get(load)
+        if result.error is not None:
+            log.warning("Info trafic %s : %s", line.id, result.error)
+        if result.value is None:
+            return None
+        return parse_line_reports(result.value, now).to_dict()
+
+    # ───────────── Appels réseau ─────────────
+
+    def _headers(self) -> Dict[str, str]:
+        return {"apikey": self._config.prim.api_key}
+
+    def _departures_cache(self, stop_id: str) -> TtlCache[List[Departure]]:
+        cache = self._departures.get(stop_id)
+        if cache is None:
+            cache = self._departures[stop_id] = TtlCache(self._config.refresh.transport_s, **self._cache_kwargs)
+        return cache
+
+    def _load_departures(self, stop_id: str) -> List[Departure]:
+        payload = self._fetch(stop_monitoring_url(self._config.prim.base_url, stop_id), self._headers(), 8.0)
+        return all_departures(payload)
+
+
+def check_report(config: Config, fetch: FetchJson, resolver: StopResolver, now: datetime) -> str:
+    """Texte de diagnostic pour ``python3 -m quai --check``.
+
+    Pour chaque gare configurée : identifiant, lignes et destinations reçues,
+    et nombre de départs retenus par chaque carte avec les filtres actuels.
+    """
+    out: List[str] = []
+    if not config.prim.has_key:
+        return MSG_NO_KEY
+    by_station: Dict[Tuple[str, str], List[Tuple[str, PanelConfig]]] = {}
+    for slot in config.slots:
+        for panel in slot.panels:
+            by_station.setdefault((panel.station, panel.stop_area_id), []).append((slot.name, panel))
+    for (station, configured), panels in by_station.items():
+        out.append(f"\n━━ {station} ━━")
+        try:
+            stop_id = resolver.resolve(station, configured)
+        except (StopNotFound, HttpError, ValueError) as exc:
+            out.append(f"  ✗ {exc}")
+            continue
+        out.append(f"  Zone d'arrêt : {stop_id}{' (configurée)' if configured else ' (trouvée automatiquement)'}")
+        try:
+            payload = fetch(stop_monitoring_url(config.prim.base_url, stop_id),
+                            {"apikey": config.prim.api_key}, 8.0)
+            departures = all_departures(payload)
+        except (HttpError, SiriError) as exc:
+            out.append(f"  ✗ {describe_error(exc)} ({exc})")
+            continue
+        out.append(f"  {len(departures)} passage(s) reçu(s) :")
+        for code, destination, count in summarize(payload):
+            names = [l.id for l in config.lines.values() if l.line_ref == code]
+            label = f"ligne {'/'.join(names)}" if names else "autre ligne"
+            out.append(f"    {code or '?':8} {label:12} → {destination}  ×{count}")
+        for slot_name, panel in panels:
+            line = config.lines[panel.line]
+            parsed = filter_departures(departures, line_code=line.line_ref,
+                                       destination_match=panel.destination_match, now=now, limit=99)
+            flag = "" if parsed.line_filter_applied else "  ⚠ identifiant de ligne absent : filtre par destination seul"
+            out.append(f"  [{slot_name}] ligne {line.id} vers {panel.direction} : "
+                       f"{len(parsed.departures)} départ(s) retenu(s){flag}")
+    return "\n".join(out)

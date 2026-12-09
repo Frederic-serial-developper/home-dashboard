@@ -1,0 +1,26 @@
+# Service systemd du serveur Quai.
+# Modèle : install.sh remplace @USER@ et @DIR@ puis l'installe dans /etc/systemd/system/.
+
+[Unit]
+Description=Quai - tableau de bord (serveur)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=/usr/bin/python3 -m quai --config @DIR@/config.toml
+# Fichier facultatif pour la clé : QUAI_PRIM_API_KEY=...
+EnvironmentFile=-/etc/default/quai
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+# Garde-fous : un serveur qui grossit anormalement est redémarré.
+MemoryMax=256M
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,365 @@
+# Quai
+
+Tableau de bord tactile pour Raspberry Pi 5 et écran 7 pouces : **l'heure**, **la météo**
+et **les prochains trains des lignes Transilien U et N**, aux heures des trajets domicile ↔ travail.
+
+L'application tourne en permanence, redémarre seule et se lit à 2–3 mètres.
+Elle ne demande **aucune installation de paquet Python** : Python 3.11 (fourni avec
+Raspberry Pi OS) suffit.
+
+---
+
+## Sommaire
+
+1. [Fonctionnalités](#1-fonctionnalités)
+2. [Installation sur le Raspberry Pi](#2-installation-sur-le-raspberry-pi)
+3. [Configuration](#3-configuration)
+4. [Démarrer, arrêter, redémarrer](#4-démarrer-arrêter-redémarrer)
+5. [Mise à jour](#5-mise-à-jour)
+6. [Dépannage](#6-dépannage)
+7. [Développement et tests](#7-développement-et-tests)
+
+---
+
+## 1. Fonctionnalités
+
+### Deux dispositions selon l'heure
+
+| Disposition | Quand | Contenu |
+|-------------|-------|---------|
+| **Trajet** | Pendant une plage horaire (par défaut 06:00–10:00 et 17:00–21:00) | Heure, météo et 6 prochaines heures à gauche ; une carte de départs par ligne à droite |
+| **Ambiance** | Le reste du temps | Grande horloge centrée, météo actuelle et prévisions sur 5 jours, rappel discret « Trains à partir de 17:00 » |
+
+Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou de fin de plage.
+
+### Heure et date
+- Heure en très grand, secondes en petit (désactivables), date en français (« Mercredi 9 décembre »).
+- Fuseau horaire réglable (Europe/Paris par défaut).
+
+### Météo (source : Open-Meteo, gratuite et sans clé)
+- Icône du temps (variante jour ou nuit), température, ressenti, libellé en français.
+- Vent, humidité, probabilité de pluie, minimum et maximum du jour, coucher du soleil.
+- Frise des 6 prochaines heures.
+- **Au toucher** : détail avec les 12 prochaines heures, les 6 prochains jours, le lever et le coucher du soleil.
+- Rafraîchie toutes les 10 minutes.
+
+### Trains (source : API PRIM d'Île-de-France Mobilités, clé gratuite)
+- Une carte par ligne : pastille aux couleurs de la ligne, direction, gare de départ, état du trafic
+  (● vert *Trafic normal*, ● orange *Info trafic*, ● rouge *Perturbé*).
+- Les 3 prochains départs : délai en grand (« 4 min », « À quai », « Départ »), heure, voie, code mission.
+- **Retard** : heure prévue barrée, nouvelle heure en orange et badge « +3 min ».
+- **Suppression** : ligne en rouge, « Supprimé », heure barrée.
+- Le décompte avance chaque seconde ; les trains partis disparaissent tout seuls.
+- **Temps de marche jusqu'à la gare** (facultatif) : les trains qu'on ne peut plus attraper sont grisés
+  et la carte indique « Partir dans X min ».
+- **Au toucher** : détail avec jusqu'à 8 départs et le texte complet des messages d'info trafic.
+- Départs rafraîchis toutes les 30 s, info trafic toutes les 2 min, **uniquement pendant les plages horaires**
+  (en dehors, aucun appel n'est fait).
+
+### Écran tactile
+| Geste | Effet |
+|-------|-------|
+| Toucher la météo | Ouvre le détail météo |
+| Toucher une carte de ligne | Ouvre le détail de la ligne |
+| Toucher l'horloge | Assombrit / rallume l'écran (mode nuit manuel) |
+| Toucher le fond grisé ou × | Ferme le panneau |
+| Glisser le panneau vers le bas | Ferme le panneau |
+| Toucher « ● À jour » | Force le rafraîchissement immédiat |
+
+Un panneau ouvert se referme seul après 30 secondes. Pas de zoom, pas de sélection de texte,
+pas de menu contextuel ; le pointeur de souris est masqué.
+
+### Mode nuit
+De 23:00 à 06:30 (réglable), l'écran descend à environ 30 % de luminosité avec une teinte plus chaude.
+Un toucher n'importe où rallume l'écran pendant 60 secondes.
+
+### Fonctionnement dégradé
+| Situation | Ce qu'affiche l'écran |
+|-----------|-----------------------|
+| Pas de réseau au démarrage | L'horloge fonctionne ; « Chargement… » puis « Connexion indisponible » ; nouvelles tentatives automatiques |
+| Service en panne après un succès | Dernières données conservées, mention orange « Données de 14:20 » ; au-delà de 10 min, les délais des trains sont remplacés par les heures |
+| Clé PRIM absente ou refusée | « Clé API PRIM manquante — voir config.toml » (ou « refusée ») sur les cartes |
+| Gare introuvable | « Gare introuvable : « Nom » » sur la carte |
+| Aucun train | « Aucun départ prévu dans l'heure » |
+| Quota dépassé | Les appels s'espacent automatiquement (jusqu'à 5 min) |
+
+L'écran se recharge tout seul après une mise à jour ou un changement de configuration,
+et une fois par nuit (3 h 30) par précaution.
+
+---
+
+## 2. Installation sur le Raspberry Pi
+
+### Ce qu'il faut
+- Raspberry Pi 5 avec **Raspberry Pi OS avec bureau** (Bookworm ou Trixie), à jour.
+- Écran tactile 7" officiel (800 × 480) ou Touch Display 2 (1280 × 720) ; l'interface s'adapte seule.
+- Une connexion Internet.
+- Une **clé API PRIM** gratuite (voir [Obtenir la clé PRIM](#obtenir-la-clé-prim)).
+
+### Étape 1 — Préparer le système
+1. Activer la **connexion automatique au bureau** : `sudo raspi-config` → *System Options* → *Boot / Auto Login* → *Desktop Autologin*.
+2. Pour le Touch Display 2, passer l'écran **en paysage** : menu *Préférences* → *Screen Configuration* → clic droit sur l'écran → *Orientation*.
+
+### Étape 2 — Copier Quai sur le Pi
+Avec git :
+```bash
+git clone <adresse-du-dépôt> ~/quai
+```
+ou en copiant le dossier depuis un ordinateur :
+```bash
+scp -r home-dashboard pi@<adresse-du-pi>:~/quai
+```
+
+### Étape 3 — Lancer l'installation
+Depuis le compte qui ouvre la session graphique (**sans** `sudo`, le script le demandera lui-même) :
+```bash
+cd ~/quai
+./deploy/install.sh
+```
+Le script :
+1. vérifie que Python est en version 3.11 ou plus ;
+2. crée `config.toml` à partir de `config.example.toml` (un fichier existant n'est jamais écrasé) ;
+3. installe et démarre le service `quai` (démarrage automatique, redémarrage en cas de plantage) ;
+4. installe Chromium si besoin et ajoute l'affichage plein écran au démarrage de la session graphique ;
+5. désactive la mise en veille de l'écran.
+
+Le script peut être relancé sans risque. Pour installer seulement le serveur, sans affichage
+automatique : `./deploy/install.sh --no-kiosk`.
+
+### Étape 4 — Renseigner la clé PRIM
+```bash
+nano ~/quai/config.toml          # remplir api_key dans la section [prim]
+sudo systemctl restart quai
+```
+
+### Étape 5 — Vérifier les gares et les filtres
+```bash
+cd ~/quai
+python3 -m quai --check
+```
+Cette commande interroge chaque gare configurée et affiche les lignes et destinations reçues, ainsi
+que le nombre de départs retenus par chaque carte. Si une carte retient 0 départ alors que des trains
+passent, ajustez `destination_match` (voir [Configuration](#3-configuration)).
+
+### Étape 6 — Redémarrer
+```bash
+sudo reboot
+```
+Au démarrage, le bureau s'ouvre, puis Chromium affiche Quai en plein écran dès que le serveur répond.
+
+### Obtenir la clé PRIM
+1. Créer un compte sur [prim.iledefrance-mobilites.fr](https://prim.iledefrance-mobilites.fr).
+2. Dans *Mon compte* → *Mes jetons d'authentification*, générer un jeton.
+3. Le copier dans `api_key` de `config.toml`.
+
+Quai utilise deux API de PRIM : « Prochains passages (requête unitaire) » et « Messages info trafic v2 ».
+Si les cartes affichent « Clé API PRIM refusée », vérifiez dans votre compte PRIM que ces deux API sont
+accessibles avec votre jeton.
+
+Pour ne pas écrire la clé dans `config.toml`, on peut la placer dans `/etc/default/quai` :
+```bash
+echo 'QUAI_PRIM_API_KEY=votre-clé' | sudo tee /etc/default/quai
+sudo chmod 600 /etc/default/quai
+sudo systemctl restart quai
+```
+Cette variable prend le pas sur le fichier.
+
+---
+
+## 3. Configuration
+
+Tout se règle dans **`config.toml`**, un fichier texte commenté. Après chaque modification :
+```bash
+sudo systemctl restart quai
+```
+Une erreur (heure mal écrite, ligne inconnue, couleur invalide…) est signalée au démarrage avec le
+nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
+
+### Sections principales
+
+| Section | Rôle |
+|---------|------|
+| `[general]` | Port, fuseau horaire, affichage des secondes, masquage du pointeur. `host = "0.0.0.0"` permet d'ouvrir l'écran depuis un autre appareil du réseau |
+| `[prim]` | Clé API |
+| `[weather]` | Nom affiché et coordonnées du lieu |
+| `[night_mode]` | Plage du mode nuit |
+| `[refresh]` | Fréquences de rafraîchissement (facultatif) |
+| `[lines.X]` | Une ligne : libellé, identifiant IDFM (`C01741` pour U, `C01736` pour N), couleur |
+| `[[slots]]` | Une plage horaire et ses cartes `[[slots.panels]]` |
+
+### Plages horaires
+```toml
+[[slots]]
+name = "Matin"
+start = "06:00"
+end = "10:00"
+days = ["lun", "mar", "mer", "jeu", "ven"]   # facultatif ; absent = tous les jours
+
+  [[slots.panels]]
+  line = "U"                        # une ligne définie dans [lines.U]
+  station = "La Verrière"           # gare de départ
+  stop_area_id = "43147"            # identifiant de la gare (vide = recherche automatique)
+  direction = "La Défense"          # texte affiché « vers … »
+  destination_match = ["Defense"]   # garde les trains dont la destination contient un de ces mots
+  walk_minutes = 0                  # temps de marche jusqu'à la gare (0 = désactivé)
+```
+- Une plage est active si `début ≤ heure < fin` ; une plage comme `22:00` → `01:00` passe minuit.
+- Si deux plages se chevauchent, la première de la liste l'emporte.
+- Les mots de `destination_match` sont comparés sans accents ni majuscules.
+- Identifiants des gares déjà renseignés : La Verrière `43147`, La Défense `470549`, Gare Montparnasse `43238`.
+  Pour une autre gare : `python3 -m quai --find "Nom de la gare"`.
+
+---
+
+## 4. Démarrer, arrêter, redémarrer
+
+Quai se compose de deux éléments :
+- le **serveur** (service systemd `quai`), qui interroge les API et sert l'interface ;
+- l'**affichage** (Chromium en plein écran), lancé à l'ouverture de la session graphique.
+
+### Le serveur
+| Action | Commande |
+|--------|----------|
+| Démarrer | `sudo systemctl start quai` |
+| Arrêter | `sudo systemctl stop quai` |
+| Redémarrer (après modification de `config.toml`) | `sudo systemctl restart quai` |
+| Voir l'état | `systemctl status quai` |
+| Journaux en direct | `journalctl -u quai -f` |
+| Ne plus lancer au démarrage du Pi | `sudo systemctl disable quai` |
+| Relancer au démarrage du Pi | `sudo systemctl enable quai` |
+
+### L'affichage plein écran
+Ces commandes marchent aussi depuis une connexion SSH :
+
+| Action | Commande |
+|--------|----------|
+| Lancer | `~/quai/deploy/kiosk.sh start` |
+| Fermer (rend la main au bureau) | `~/quai/deploy/kiosk.sh stop` |
+| Relancer | `~/quai/deploy/kiosk.sh restart` |
+
+Si Chromium se ferme ou plante, il est relancé automatiquement : utilisez `kiosk.sh stop` pour le
+fermer pour de bon. Avec un clavier branché, `Alt+F4` ferme la fenêtre (elle revient aussitôt).
+
+### Tout arrêter / tout relancer
+```bash
+~/quai/deploy/kiosk.sh stop && sudo systemctl stop quai      # tout arrêter
+sudo systemctl start quai && ~/quai/deploy/kiosk.sh start    # tout relancer
+```
+
+### Désinstaller
+```bash
+~/quai/deploy/uninstall.sh
+```
+Le service et le démarrage automatique sont supprimés ; le dossier et `config.toml` restent en place.
+
+---
+
+## 5. Mise à jour
+
+`config.toml` n'est **jamais** écrasé par une mise à jour.
+
+### Avec git (recommandé)
+```bash
+cd ~/quai
+./deploy/update.sh
+```
+Le script récupère la dernière version, lance les tests, réapplique l'installation et redémarre
+le service. L'écran se recharge tout seul dans la minute.
+
+### Sans git
+1. Remplacer le contenu du dossier `~/quai` par la nouvelle version **en gardant `config.toml`**
+   (et, si possible, le dossier `.cache/`).
+2. Lancer :
+   ```bash
+   cd ~/quai
+   ./deploy/update.sh
+   ```
+
+---
+
+## 6. Dépannage
+
+| Problème | Que faire |
+|----------|-----------|
+| Écran noir ou « page inaccessible » | `systemctl status quai` puis `journalctl -u quai -n 50` |
+| « Erreur de configuration » dans les journaux | Corriger le champ indiqué dans `config.toml`, puis `sudo systemctl restart quai` |
+| Cartes « Clé API PRIM manquante » | Renseigner `api_key`, puis redémarrer le service |
+| Une carte reste vide alors que des trains circulent | `python3 -m quai --check`, puis ajuster `destination_match` ou `line_ref` |
+| Avertissement « filtre par destination seul » dans les journaux | L'identifiant de ligne (`line_ref`) ne correspond à aucun train reçu ; vérifier avec `--check` |
+| Gare introuvable | `python3 -m quai --find "Nom"` et recopier l'identifiant dans `stop_area_id` |
+| L'écran se met en veille | `sudo raspi-config nonint do_blanking 1`, puis redémarrer |
+| Afficher les trains en dehors des plages pour tester | `python3 -m quai --force-slot Matin` (après `sudo systemctl stop quai`) |
+
+Diagnostic complet de l'état des sources : <http://localhost:8080/api/health>.
+
+### Commandes utiles
+```bash
+python3 -m quai                        # lancer le serveur à la main (lit config.toml)
+python3 -m quai --demo                 # fausses données, sans réseau ni clé
+python3 -m quai --force-slot Matin     # afficher la plage « Matin » à toute heure
+python3 -m quai --force-slot aucune    # forcer la disposition « Ambiance »
+python3 -m quai --config /chemin/config.toml
+python3 -m quai --find "La Défense"    # chercher l'identifiant d'une gare
+python3 -m quai --check                # vérifier gares, lignes et filtres
+python3 -m quai --verbose              # journaux détaillés
+```
+Pour lancer à la main pendant que le service tourne, arrêtez-le d'abord (`sudo systemctl stop quai`)
+ou utilisez un autre port (`--port 8081`).
+
+---
+
+## 7. Développement et tests
+
+### Essayer sur un ordinateur
+```bash
+python3 -m quai --demo        # puis ouvrir http://localhost:8080
+```
+Le mode démo fonctionne sans clé ni réseau : il fabrique des réponses au format réel des API.
+Pour simuler l'écran, réglez la fenêtre du navigateur sur 800 × 480 ou 1280 × 720.
+
+### Tests
+```bash
+python3 -m unittest discover -s tests -v     # tests Python (bibliothèque standard)
+node --test 'tests_js/*.test.mjs'            # tests JavaScript (Node 20+, poste de développement)
+```
+
+### Captures d'écran automatiques
+```bash
+node tools/screenshots.mjs                    # résultat dans screenshots/
+node tools/screenshots.mjs --browser "/chemin/vers/chromium"
+```
+Les deux dispositions et les deux panneaux de détail, en 800 × 480 et 1280 × 720.
+
+### Organisation du code
+```
+quai/            serveur Python (bibliothèque standard uniquement)
+  config.py        lecture et validation de config.toml
+  schedule.py      plage horaire active et prochaine plage
+  siri.py          lecture des « Prochains passages » (SIRI) et filtrage
+  traffic.py       lecture des messages d'info trafic
+  weather.py       météo Open-Meteo, codes météo → libellés et icônes
+  stops.py         recherche des identifiants de gares
+  transport.py     service transports (cache, erreurs, quota)
+  cache.py         cache à durée de vie, conservation en cas d'erreur
+  http_client.py   client HTTP minimal
+  demo.py          fausses réponses d'API pour le mode démo
+  server.py        serveur HTTP et routes /api/*
+web/             interface (HTML, CSS, JavaScript sans framework ni compilation)
+tests/           tests Python et réponses d'API enregistrées (fixtures/)
+tests_js/        tests des fonctions pures de web/js/lib.js
+deploy/          installation, mise à jour, service systemd, kiosque
+tools/           captures d'écran automatiques
+```
+
+### API interne
+| Route | Contenu |
+|-------|---------|
+| `GET /api/config` | Réglages utiles à l'interface (jamais la clé) |
+| `GET /api/weather` | Météo actuelle, heures et jours à venir |
+| `GET /api/transport` | Plage active, cartes et départs (ou prochaine plage) |
+| `GET /api/health` | État du serveur et dernier succès de chaque source |
+| `POST /api/refresh` | Force le rafraîchissement de toutes les sources |
+
+### Licences
+La police [Inter](https://rsms.me/inter/) est distribuée sous licence SIL Open Font License 1.1
+(`web/fonts/LICENSE.txt`). Données : Open-Meteo (CC BY 4.0) et Île-de-France Mobilités (PRIM).

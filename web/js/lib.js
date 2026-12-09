@@ -1,0 +1,214 @@
+/**
+ * Fonctions pures de l'interface : formatage, calculs de délais, mode nuit.
+ * Aucune dépendance au DOM : elles sont testées avec `node --test` (dossier tests_js/).
+ * @module lib
+ */
+
+/** Durée pendant laquelle un départ reste affiché après son heure (« Départ »). */
+export const PAST_TOLERANCE_MS = 60_000;
+/** Au-delà de cet âge, les données de trains ne sont plus fiables pour un décompte. */
+export const TRAIN_DATA_MAX_AGE_MS = 10 * 60_000;
+
+const WEEKDAYS_LONG = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
+  'septembre', 'octobre', 'novembre', 'décembre'];
+
+/** @type {Map<string, Intl.DateTimeFormat>} formateurs réutilisés (leur création est coûteuse). */
+const formatters = new Map();
+
+function formatterFor(timeZone) {
+  let fmt = formatters.get(timeZone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric',
+      hour: 'numeric', minute: 'numeric', second: 'numeric', weekday: 'short',
+    });
+    formatters.set(timeZone, fmt);
+  }
+  return fmt;
+}
+
+const SHORT_DAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/**
+ * Décompose une date dans un fuseau horaire donné (l'horloge du Pi peut être en UTC).
+ * @param {Date} date
+ * @param {string} timeZone ex. "Europe/Paris"
+ * @returns {{year:number, month:number, day:number, weekday:number, hour:number, minute:number, second:number}}
+ *   `weekday` : 0 = dimanche (comme Date#getDay), `month` : 1 à 12.
+ */
+export function zonedParts(date, timeZone) {
+  const out = {};
+  for (const part of formatterFor(timeZone).formatToParts(date)) {
+    if (part.type === 'weekday') out.weekday = SHORT_DAYS[part.value];
+    else if (part.type !== 'literal') out[part.type] = Number(part.value);
+  }
+  return out;
+}
+
+/** @param {number} n @returns {string} nombre sur deux chiffres */
+export const pad2 = (n) => String(n).padStart(2, '0');
+
+/** Heure « HH:MM » dans le fuseau donné. @param {Date|string} date @param {string} timeZone */
+export function formatHM(date, timeZone) {
+  const p = zonedParts(date instanceof Date ? date : new Date(date), timeZone);
+  return `${pad2(p.hour)}:${pad2(p.minute)}`;
+}
+
+/** Date longue en français : « Mercredi 9 décembre ». */
+export function formatLongDate(date, timeZone) {
+  const p = zonedParts(date, timeZone);
+  const weekday = WEEKDAYS_LONG[p.weekday];
+  return `${weekday[0].toUpperCase()}${weekday.slice(1)} ${p.day === 1 ? '1er' : p.day} ${MONTHS[p.month - 1]}`;
+}
+
+/** Heures, minutes et secondes affichées par l'horloge. */
+export function clockParts(date, timeZone) {
+  const p = zonedParts(date, timeZone);
+  return { hm: `${pad2(p.hour)}:${pad2(p.minute)}`, ss: pad2(p.second) };
+}
+
+/** « HH:MM » → minutes depuis minuit (NaN si invalide). */
+export function timeToMinutes(text) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(text || '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+}
+
+/**
+ * Vrai si `minutes` est dans [start, end[ ; gère les plages qui passent minuit.
+ * @param {number} minutes @param {number} start @param {number} end
+ */
+export function inDailyRange(minutes, start, end) {
+  if (start === end) return false;
+  return start < end ? minutes >= start && minutes < end : minutes >= start || minutes < end;
+}
+
+/** Vrai si l'heure courante tombe dans la plage du mode nuit (« 23:00 » → « 06:30 »). */
+export function isNightTime(date, timeZone, start, end) {
+  const p = zonedParts(date, timeZone);
+  return inDailyRange(p.hour * 60 + p.minute, timeToMinutes(start), timeToMinutes(end));
+}
+
+/** Minutes entières (arrondi vers le bas) entre maintenant et un instant ISO. */
+export function minutesUntil(iso, nowMs) {
+  return Math.floor((Date.parse(iso) - nowMs) / 60_000);
+}
+
+/** Instant de référence d'un départ : heure prévue pour un train supprimé, réelle sinon. */
+function referenceMs(dep) {
+  return Date.parse(dep.status === 'cancelled' && dep.aimed ? dep.aimed : dep.expected);
+}
+
+/** Vrai si le départ est passé depuis plus de `PAST_TOLERANCE_MS`. */
+export function isPast(dep, nowMs) {
+  return referenceMs(dep) < nowMs - PAST_TOLERANCE_MS;
+}
+
+/** Départs encore à afficher (les trains partis disparaissent sans attendre le serveur). */
+export function visibleDepartures(departures, nowMs) {
+  return (departures || []).filter((d) => !isPast(d, nowMs));
+}
+
+/**
+ * Texte du délai d'un départ.
+ * @returns {{text: string, kind: 'cancelled'|'at_stop'|'now'|'soon'}}
+ */
+export function departureLabel(dep, nowMs) {
+  if (dep.status === 'cancelled') return { text: 'Supprimé', kind: 'cancelled' };
+  const minutes = minutesUntil(dep.expected, nowMs);
+  if (dep.at_stop && minutes <= 2) return { text: 'À quai', kind: 'at_stop' };
+  if (minutes <= 0) return { text: 'Départ', kind: 'now' };
+  if (minutes >= 100) return { text: `${Math.floor(minutes / 60)} h ${pad2(minutes % 60)}`, kind: 'soon' };
+  return { text: `${minutes} min`, kind: 'soon' };
+}
+
+/**
+ * Trains atteignables compte tenu du temps de marche jusqu'à la gare.
+ * @param {Array} departures départs visibles, triés
+ * @param {number} walkMinutes 0 = fonction désactivée
+ * @returns {{missed: Set<string>, leaveIn: number|null}} identifiants des trains
+ *   qu'on ne peut plus attraper, et minutes avant de partir pour le prochain train atteignable.
+ */
+export function reachability(departures, walkMinutes, nowMs) {
+  const missed = new Set();
+  if (!walkMinutes) return { missed, leaveIn: null };
+  let leaveIn = null;
+  for (const dep of departures) {
+    if (dep.status === 'cancelled') continue;
+    const marginMs = Date.parse(dep.expected) - nowMs - walkMinutes * 60_000;
+    if (marginMs < 0) missed.add(dep.id);
+    else if (leaveIn === null) leaveIn = Math.floor(marginMs / 60_000);
+  }
+  return { missed, leaveIn };
+}
+
+/** « Partir dans 3 min » / « Partez maintenant ». */
+export function leaveText(leaveIn) {
+  if (leaveIn === null || leaveIn === undefined) return '';
+  return leaveIn <= 0 ? 'Partez maintenant' : `Partir dans ${leaveIn} min`;
+}
+
+/** Libellé et classe CSS de l'indicateur de trafic. */
+export function trafficInfo(level) {
+  switch (level) {
+    case 'disrupted': return { cls: 'bad', text: 'Perturbé' };
+    case 'info': return { cls: 'warn', text: 'Info trafic' };
+    case 'normal': return { cls: 'ok', text: 'Trafic normal' };
+    default: return null;
+  }
+}
+
+/**
+ * Rappel de la prochaine plage : « Trains à partir de 17:00 », « Trains demain à partir de 06:00 »,
+ * « Trains lundi à partir de 06:00 ».
+ */
+export function nextSlotText(nextSlot, now, timeZone) {
+  if (!nextSlot) return '';
+  const start = new Date(nextSlot.starts_at_iso);
+  const a = zonedParts(now, timeZone);
+  const b = zonedParts(start, timeZone);
+  const days = Math.round((Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86_400_000);
+  const hm = `${pad2(b.hour)}:${pad2(b.minute)}`;
+  if (days <= 0) return `Trains à partir de ${hm}`;
+  if (days === 1) return `Trains demain à partir de ${hm}`;
+  return `Trains ${WEEKDAYS_LONG[b.weekday]} à partir de ${hm}`;
+}
+
+/** Vrai si une donnée datée de `iso` a plus de `maxAgeMs`. */
+export function isOlderThan(iso, nowMs, maxAgeMs) {
+  return !!iso && nowMs - Date.parse(iso) > maxAgeMs;
+}
+
+/** « Données de 14:20 ». */
+export function staleText(iso, timeZone) {
+  return iso ? `Données de ${formatHM(iso, timeZone)}` : '';
+}
+
+/** Température arrondie : « 8° », « −3° » (vrai signe moins, pas de « -0° »). */
+export function formatTemp(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '–';
+  const rounded = Math.round(Number(value));
+  return `${rounded < 0 ? '−' : ''}${Math.abs(rounded)}°`;
+}
+
+/** « 08:00 » → « 08h ». */
+export function hourLabel(hhmm) {
+  return `${(hhmm || '').slice(0, 2)}h`;
+}
+
+/** Ambiance du fond (halo) selon l'icône météo et le moment de la journée. */
+export function skyTheme(icon, isDay) {
+  if (!icon) return isDay ? 'day' : 'night';
+  if (icon === 'storm') return 'storm';
+  if (icon === 'snow') return 'snow';
+  if (icon === 'rain' || icon === 'drizzle') return isDay ? 'rain' : 'night-rain';
+  if (icon === 'fog' || icon === 'cloudy') return isDay ? 'cloudy' : 'night';
+  return isDay ? 'clear' : 'night';
+}
+
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+/** Échappe un texte avant de l'insérer dans du HTML. */
+export function escapeHtml(text) {
+  return String(text ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+}
