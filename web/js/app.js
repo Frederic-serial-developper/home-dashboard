@@ -261,6 +261,7 @@ function renderPeek() {
   const el = $('.js-peek');
   const preview = state.peek && state.transport?.slot?.preview;
   el.hidden = !preview;
+  el.closest('.side__foot').classList.toggle('is-peek', !!preview);
   const left = preview ? Math.max(0, Math.ceil((state.peek.until - Date.now()) / 1000)) : 0;
   setHtml(el, preview ? `<span>Aperçu ${esc(state.transport.slot.name)}</span><b>Retour · ${left} s</b>` : '');
   $('.js-switch').hidden = !state.transport?.active || (state.config?.slots || []).length < 2;

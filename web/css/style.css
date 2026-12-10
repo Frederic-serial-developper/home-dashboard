@@ -416,7 +416,6 @@ body[data-sky="snow"]       { --halo-a: rgba(210, 230, 255, 0.14); --halo-b: rgb
   align-items: center;
   gap: 0.6rem;
   min-height: 3rem;
-  align-self: flex-start;
   font-size: var(--fs-small);
   color: var(--text-2);
 }
@@ -424,6 +423,8 @@ body[data-sky="snow"]       { --halo-a: rgba(210, 230, 255, 0.14); --halo-b: rgb
 
 /* Pied de la colonne : état des données à gauche, changement de direction à droite */
 .side__foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.side__foot.is-peek .status { display: none; }
+.peek { white-space: nowrap; min-width: 0; }
 .switch {
   position: relative;
   display: inline-flex;

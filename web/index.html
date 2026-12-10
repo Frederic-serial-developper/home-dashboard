@@ -21,12 +21,13 @@
         <button class="card wx tap js-wx" data-action="weather" aria-label="Détail météo"></button>
         <div class="side__foot">
           <button class="status tap js-status" data-action="refresh" aria-label="Rafraîchir"></button>
+          <!-- Pendant un aperçu, remplace l'indicateur d'état (même place, rien ne bouge) -->
+          <button class="peek tap js-peek" data-action="unpeek" aria-label="Revenir à l'affichage normal" hidden></button>
           <button class="switch tap js-switch" data-action="switch" aria-label="Changer de direction" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>
             <span>Direction</span>
           </button>
         </div>
-        <button class="peek tap js-peek" data-action="unpeek" aria-label="Revenir à l'écran d'accueil" hidden></button>
       </div>
       <div class="lines js-lines"></div>
     </section>
