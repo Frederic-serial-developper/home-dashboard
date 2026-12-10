@@ -117,3 +117,39 @@ test('admin : heures, durées', () => {
   assert.equal(L.agoText('2026-12-09T07:35:00+01:00', NOW), 'il y a 3 min');
   assert.equal(L.agoText(null, NOW), '—');
 });
+
+test('bascule de plage : une demande par borne, puis toutes les 10 s au plus', () => {
+  const boundary = '2026-12-09T10:00:00+01:00';
+  const at = Date.parse(boundary);
+  assert.equal(L.boundaryDue(boundary, at - 1, null), false);
+  assert.equal(L.boundaryDue(null, at, null), false);
+  assert.equal(L.boundaryDue(boundary, at, null), true);
+  // Le serveur annonce encore la même borne (horloge de l'appareil en avance) : pas de demande à chaque seconde.
+  const attempt = { boundary, at };
+  assert.equal(L.boundaryDue(boundary, at + 1_000, attempt), false);
+  assert.equal(L.boundaryDue(boundary, at + 9_999, attempt), false);
+  assert.equal(L.boundaryDue(boundary, at + L.BOUNDARY_RETRY_MS, attempt), true);
+  // Nouvelle borne : demande immédiate.
+  assert.equal(L.boundaryDue('2026-12-09T17:00:00+01:00', Date.parse('2026-12-09T17:00:00+01:00'), attempt), true);
+});
+
+test('rechargement quotidien : toute la minute de 3 h 30, une seule fois', () => {
+  const hour = 3_600_000;
+  assert.equal(L.isDailyReloadTime({ hour: 3, minute: 30, second: 0 }, 2 * hour), true);
+  // Un tick retardé (seconde 0 sautée) recharge quand même.
+  assert.equal(L.isDailyReloadTime({ hour: 3, minute: 30, second: 7 }, 2 * hour), true);
+  assert.equal(L.isDailyReloadTime({ hour: 3, minute: 31, second: 0 }, 2 * hour), false);
+  assert.equal(L.isDailyReloadTime({ hour: 15, minute: 30, second: 0 }, 2 * hour), false);
+  // Page rechargée il y a moins d'une heure : pas de boucle de rechargements.
+  assert.equal(L.isDailyReloadTime({ hour: 3, minute: 30, second: 20 }, 20_000), false);
+});
+
+test('requêtes : seule la plus récente compte', () => {
+  const seq = L.createSequencer();
+  const first = seq.next();
+  const second = seq.next();
+  assert.equal(seq.isLatest(first), false);
+  assert.equal(seq.isLatest(second), true);
+  const other = L.createSequencer();
+  assert.equal(other.isLatest(other.next()), true);
+});

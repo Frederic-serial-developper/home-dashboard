@@ -8,6 +8,10 @@
 export const PAST_TOLERANCE_MS = 60_000;
 /** Au-delà de cet âge, les données de trains ne sont plus fiables pour un décompte. */
 export const TRAIN_DATA_MAX_AGE_MS = 10 * 60_000;
+/** Si le serveur n'a pas encore changé de plage à l'heure prévue, on redemande au plus toutes les 10 s. */
+export const BOUNDARY_RETRY_MS = 10_000;
+/** Rechargement quotidien de la page (évite toute dérive mémoire du navigateur). */
+export const DAILY_RELOAD = { hour: 3, minute: 30 };
 
 const WEEKDAYS_LONG = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
@@ -55,7 +59,6 @@ export function formatHM(date, timeZone) {
   return `${pad2(p.hour)}:${pad2(p.minute)}`;
 }
 
-/** Date longue en français : « Mercredi 9 décembre ». */
 /** « 9 décembre » : date d'un commit dans l'admin (chaîne ISO). Vide si illisible. */
 export function formatDay(iso, timeZone) {
   const date = new Date(iso);
@@ -64,6 +67,7 @@ export function formatDay(iso, timeZone) {
   return `${p.day === 1 ? '1er' : p.day} ${MONTHS[p.month - 1]}`;
 }
 
+/** Date longue en français : « Mercredi 9 décembre ». */
 export function formatLongDate(date, timeZone) {
   const p = zonedParts(date, timeZone);
   const weekday = WEEKDAYS_LONG[p.weekday];
@@ -212,6 +216,39 @@ export function skyTheme(icon, isDay) {
   if (icon === 'rain' || icon === 'drizzle') return isDay ? 'rain' : 'night-rain';
   if (icon === 'fog' || icon === 'cloudy') return isDay ? 'cloudy' : 'night';
   return isDay ? 'clear' : 'night';
+}
+
+/**
+ * Vrai s'il faut redemander les départs parce que l'heure de début ou de fin de plage est passée.
+ * Une seule demande par borne, puis au plus une toutes les {@link BOUNDARY_RETRY_MS} tant que le
+ * serveur annonce la même borne (horloge de l'appareil en avance sur celle du serveur).
+ * @param {string|null|undefined} boundaryIso borne annoncée par le serveur
+ * @param {number} nowMs
+ * @param {{boundary: string, at: number}|null} lastAttempt dernière demande faite pour une borne
+ */
+export function boundaryDue(boundaryIso, nowMs, lastAttempt) {
+  if (!boundaryIso || nowMs < Date.parse(boundaryIso)) return false;
+  return !lastAttempt || lastAttempt.boundary !== boundaryIso || nowMs - lastAttempt.at >= BOUNDARY_RETRY_MS;
+}
+
+/**
+ * Vrai pendant la minute du rechargement quotidien (3 h 30), si la page tourne depuis plus d'une heure.
+ * Toute la minute compte : un tick retardé ne fait pas sauter le rechargement d'un jour.
+ * @param {{hour: number, minute: number}} parts heure locale (voir {@link zonedParts})
+ * @param {number} uptimeMs depuis le chargement de la page
+ */
+export function isDailyReloadTime(parts, uptimeMs) {
+  return parts.hour === DAILY_RELOAD.hour && parts.minute === DAILY_RELOAD.minute && uptimeMs > 3_600_000;
+}
+
+/**
+ * Numérote des requêtes pour ne garder que la réponse de la plus récente : une réponse lente
+ * arrivée après une plus récente est ignorée au lieu d'écraser des données plus fraîches.
+ * @returns {{next: () => number, isLatest: (ticket: number) => boolean}}
+ */
+export function createSequencer() {
+  let last = 0;
+  return { next: () => ++last, isLatest: (ticket) => ticket === last };
 }
 
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

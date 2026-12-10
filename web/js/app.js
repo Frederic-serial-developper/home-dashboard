@@ -41,9 +41,14 @@ const state = {
   /** Identifiants de départs déjà vus, et instant d'apparition des nouveaux (fondu). */
   seenDeps: new Set(),
   freshDeps: new Map(),
-  pendingSwitch: false,
+  /** Dernière demande faite parce qu'une borne de plage était passée : `{ boundary, at }`. */
+  boundaryAttempt: null,
   bootedAt: Date.now(),
 };
+
+/** Seule la réponse de la requête la plus récente compte (voir L.createSequencer). */
+const transportRequests = L.createSequencer();
+const weatherRequests = L.createSequencer();
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -85,10 +90,14 @@ async function loadConfig() {
 }
 
 async function loadWeather() {
+  const ticket = weatherRequests.next();
   try {
-    state.weather = await getJson('api/weather');
+    const data = await getJson('api/weather');
+    if (!weatherRequests.isLatest(ticket)) return;
+    state.weather = data;
     state.serverOk = true;
   } catch {
+    if (!weatherRequests.isLatest(ticket)) return;
     state.serverOk = false;
   }
   renderWeather();
@@ -97,9 +106,12 @@ async function loadWeather() {
 
 async function loadTransport() {
   const { peek } = state;
+  const ticket = transportRequests.next();
   try {
     const path = peek ? `api/transport?slot=${encodeURIComponent(peek.slot)}` : 'api/transport';
     const data = await getJson(path);
+    // Une requête plus récente est partie entre-temps : sa réponse fera foi.
+    if (!transportRequests.isLatest(ticket)) return;
     // L'aperçu a commencé ou fini pendant la requête : la réponse ne vaut plus.
     if (peek !== state.peek) return;
     // Retour sur la plage normale (ou plage inconnue) : l'aperçu n'a plus lieu d'être.
@@ -108,9 +120,9 @@ async function loadTransport() {
     state.transport = data;
     state.serverOk = true;
   } catch {
+    if (!transportRequests.isLatest(ticket)) return;
     state.serverOk = false;
   }
-  state.pendingSwitch = false;
   renderAll();
 }
 
@@ -219,9 +231,9 @@ function renderWeather() {
         </div>
       </div>
       <div class="wx__meta">
-        <span>Vent <b>${w.current.wind_kmh ?? '–'} km/h</b></span>
-        <span>Humidité <b>${w.current.humidity ?? '–'} %</b></span>
-        <span>Pluie <b>${w.current.rain_prob ?? '–'} %</b></span>
+        <span>Vent <b>${esc(w.current.wind_kmh ?? '–')} km/h</b></span>
+        <span>Humidité <b>${esc(w.current.humidity ?? '–')} %</b></span>
+        <span>Pluie <b>${esc(w.current.rain_prob ?? '–')} %</b></span>
       </div>
     </div>
     ${w.today ? `<div class="wx__today">
@@ -326,7 +338,7 @@ function departuresHtml(panel, limit, nowMs) {
       ? L.formatHM(d.aimed || d.expected, tz())
       : late ? `<s>${L.formatHM(d.aimed, tz())}</s><span>${hm}</span>` : (timeOnly ? '' : hm);
     const extras = [
-      late ? `<span class="chip chip--late">+${d.delay_min} min</span>` : '',
+      late ? `<span class="chip chip--late">+${esc(d.delay_min)} min</span>` : '',
       d.platform ? `<span class="chip">Voie ${esc(d.platform)}</span>` : '',
       d.mission ? `<span class="mission">${esc(d.mission)}</span>` : '',
     ].join('');
@@ -407,9 +419,9 @@ function weatherSheetHtml() {
         <div class="wx__feels">Ressenti ${L.formatTemp(w.current.feels_like)}</div>
       </div>
       <div class="wxd-now__meta">
-        <span>Vent<b>${w.current.wind_kmh ?? '–'} km/h</b></span>
-        <span>Humidité<b>${w.current.humidity ?? '–'} %</b></span>
-        <span>Pluie<b>${w.current.rain_prob ?? '–'} %</b></span>
+        <span>Vent<b>${esc(w.current.wind_kmh ?? '–')} km/h</b></span>
+        <span>Humidité<b>${esc(w.current.humidity ?? '–')} %</b></span>
+        <span>Pluie<b>${esc(w.current.rain_prob ?? '–')} %</b></span>
       </div>
     </div>
     <h3 class="section-title">Prochaines heures</h3>
@@ -418,7 +430,7 @@ function weatherSheetHtml() {
         <span class="hour__t">${esc(L.hourLabel(h.time))}</span>
         ${icon(h.icon)}
         <span class="hour__v">${L.formatTemp(h.temp)}</span>
-        <span class="rain">${h.rain_prob ? `${h.rain_prob} %` : ''}</span>
+        <span class="rain">${h.rain_prob ? `${esc(h.rain_prob)} %` : ''}</span>
       </div>`).join('')}
     </div>
     <h3 class="section-title">Prochains jours</h3>
@@ -427,7 +439,7 @@ function weatherSheetHtml() {
         <span class="wxd-day__d">${esc(d.weekday)}</span>
         ${icon(d.icon)}
         <span class="fday__t">${L.formatTemp(d.max)} <small>${L.formatTemp(d.min)}</small></span>
-        <span class="rain">${d.rain_prob ? `${d.rain_prob} %` : ''}</span>
+        <span class="rain">${d.rain_prob ? `${esc(d.rain_prob)} %` : ''}</span>
       </div>`).join('')}
     </div>
     ${w.sun ? `<div class="wxd-sun"><span>Lever du soleil <b>${esc(w.sun.sunrise)}</b></span>
@@ -564,9 +576,10 @@ function installLongPress() {
     for (const el of $$('.js-clock')) el.classList.remove('is-pressing');
   };
   document.addEventListener('pointerdown', (event) => {
+    // Nouveau toucher : un éventuel appui long précédent sans « clic » ne compte plus.
+    longPress.fired = false;
     const clock = event.target.closest('.js-clock');
     if (!clock) return;
-    longPress.fired = false;
     clock.classList.add('is-pressing');
     longPress.timer = setTimeout(() => {
       cancel();
@@ -590,13 +603,13 @@ function waitForRestart() {
 }
 
 function onAction(event) {
+  // Le « clic » qui suit un appui long ne compte pas. On l'oublie même s'il ne vise aucun
+  // bouton (à la souris, il arrive sur l'admin qui vient de s'ouvrir) : sinon le toucher
+  // suivant serait perdu.
+  const afterLongPress = longPress.fired;
+  longPress.fired = false;
   const target = event.target.closest('[data-action]');
-  if (!target) return;
-  if (longPress.fired) {
-    // Le « clic » qui suit un appui long ne compte pas.
-    longPress.fired = false;
-    return;
-  }
+  if (!target || afterLongPress) return;
   switch (target.dataset.action) {
     case 'weather': openSheet({ type: 'weather' }); break;
     case 'line': openSheet({ type: 'line', index: Number(target.dataset.index) }); break;
@@ -660,15 +673,15 @@ function tick() {
   // Basculer à l'heure exacte de début ou de fin de plage, sans attendre le prochain appel.
   const t = state.transport;
   const boundary = t?.active ? t.slot?.ends_at_iso : t?.next_slot?.starts_at_iso;
-  if (boundary && now.getTime() >= Date.parse(boundary) && !state.pendingSwitch) {
-    state.pendingSwitch = true;
+  if (L.boundaryDue(boundary, now.getTime(), state.boundaryAttempt)) {
+    state.boundaryAttempt = { boundary, at: now.getTime() };
     loadTransport();
   }
 
   // Un rechargement quotidien (3 h 30) évite toute dérive mémoire du navigateur.
-  const p = L.zonedParts(now, tz());
-  if (p.hour === 3 && p.minute === 30 && p.second === 0 && Date.now() - state.bootedAt > 3_600_000) {
+  if (L.isDailyReloadTime(L.zonedParts(now, tz()), Date.now() - state.bootedAt)) {
     window.location.reload();
+    return;
   }
 
   // Prochaine exécution calée sur le changement de seconde.
