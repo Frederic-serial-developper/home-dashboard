@@ -4,8 +4,8 @@ import unittest
 
 from helpers import FakeClock, FakeFetch, fixed_now, load_fixture, make_config, paris
 
-from quai.http_client import HttpError
-from quai.weather import WMO_CODES, WeatherService, condition, parse_forecast, weather_url
+from quai.http_client import HttpError, RateLimited
+from quai.weather import WMO_CODES, WeatherService, condition, describe_error, parse_forecast, weather_url
 
 NOW = paris(2026, 12, 9, 19, 47)
 
@@ -101,6 +101,18 @@ class ServiceTest(unittest.TestCase):
         data = service.snapshot()
         self.assertEqual(data["error"], "Connexion indisponible")
         self.assertIsNone(data["updated_at"])
+
+    def test_error_messages(self):
+        # Avant : toujours « Connexion indisponible », même pour une réponse illisible.
+        cases = ((HttpError("Connexion impossible"), "Connexion indisponible"),
+                 (HttpError("HTTP 503", status=503), "Service météo indisponible (HTTP 503)"),
+                 (RateLimited("429", status=429), "Service météo saturé — nouvel essai plus tard"),
+                 ({"inattendu": True}, "Données météo illisibles"))
+        for response, expected in cases:
+            fetch = FakeFetch({"open-meteo": response})
+            service = WeatherService(make_config(), fetch, fixed_now(NOW), cache_clock=FakeClock())
+            self.assertEqual(service.snapshot()["error"], expected, response)
+        self.assertEqual(describe_error(None), "Connexion indisponible")
 
     def test_refresh_forces_reload(self):
         fetch = FakeFetch({"open-meteo": load_fixture("open_meteo.json")})

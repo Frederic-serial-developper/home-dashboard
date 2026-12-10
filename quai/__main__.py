@@ -77,8 +77,10 @@ def _load(args: argparse.Namespace) -> Tuple[Config, Path]:
     config = load_config(path)
     log.info("Configuration : %s", path)
     general = config.general
-    if args.host or args.port:
-        general = dataclasses.replace(general, host=args.host or general.host, port=args.port or general.port)
+    if args.host is not None or args.port is not None:
+        general = dataclasses.replace(general,
+                                      host=general.host if args.host is None else args.host,
+                                      port=general.port if args.port is None else args.port)
     prim = config.prim
     if args.demo:
         prim = dataclasses.replace(prim, api_key=DEMO_API_KEY)

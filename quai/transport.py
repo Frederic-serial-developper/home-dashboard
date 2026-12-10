@@ -149,8 +149,9 @@ class TransportService:
                 "last_error": str(state.error) if state.error else None,
             }
 
-        sources = {f"departures:{k}": describe(c) for k, c in self._departures.items()}
-        sources.update({f"traffic:{k}": describe(c) for k, c in self._traffic.items()})
+        # Copies : une requête d'un autre thread peut ajouter une gare pendant le parcours.
+        sources = {f"departures:{k}": describe(c) for k, c in list(self._departures.items())}
+        sources.update({f"traffic:{k}": describe(c) for k, c in list(self._traffic.items())})
         return sources
 
     # ───────────── Construction d'une carte ─────────────

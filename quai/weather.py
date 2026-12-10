@@ -12,7 +12,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .cache import TtlCache
 from .config import Config
-from .http_client import FetchJson, build_url
+from .http_client import FetchJson, HttpError, RateLimited, build_url
 
 log = logging.getLogger(__name__)
 
@@ -54,6 +54,20 @@ WMO_CODES: Dict[int, Tuple[str, str]] = {
 
 HOURLY_COUNT = 12
 DAILY_COUNT = 6
+
+
+MSG_OFFLINE = "Connexion indisponible"
+MSG_UNREADABLE = "Données météo illisibles"
+MSG_BUSY = "Service météo saturé — nouvel essai plus tard"
+
+
+def describe_error(error: Optional[Exception]) -> str:
+    """Message court pour l'écran : coupure réseau, refus du service ou réponse illisible."""
+    if isinstance(error, RateLimited):
+        return MSG_BUSY
+    if isinstance(error, HttpError):
+        return MSG_OFFLINE if error.status is None else f"Service météo indisponible (HTTP {error.status})"
+    return MSG_UNREADABLE if error is not None else MSG_OFFLINE
 
 
 def condition(code: Optional[int], is_day: bool = True) -> Tuple[str, str]:
@@ -207,7 +221,7 @@ class WeatherService:
         if result.error is not None:
             log.warning("Météo indisponible : %s", result.error)
         if result.value is None:
-            return {"updated_at": None, "stale": False, "error": "Connexion indisponible",
+            return {"updated_at": None, "stale": False, "error": describe_error(result.error),
                     "location": self._config.weather.name}
         data = parse_forecast(result.value, self._now())
         data.update({
