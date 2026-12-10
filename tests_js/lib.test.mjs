@@ -33,6 +33,8 @@ test('formatage de date en français', () => {
   const d = new Date(NOW);
   assert.equal(L.formatLongDate(d, TZ), 'Mercredi 9 décembre');
   assert.equal(L.formatLongDate(new Date('2027-01-01T12:00:00+01:00'), TZ), 'Vendredi 1er janvier');
+  assert.equal(L.formatDay('2026-12-09T23:30:00-05:00', TZ), '10 décembre');
+  assert.equal(L.formatDay('n/a', TZ), '');
   assert.equal(L.formatHM(d, TZ), '07:38');
   assert.equal(L.formatHM('2026-12-09T06:42:00Z', TZ), '07:42');
   assert.deepEqual(L.clockParts(d, TZ), { hm: '07:38', ss: '10' });

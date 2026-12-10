@@ -56,6 +56,14 @@ export function formatHM(date, timeZone) {
 }
 
 /** Date longue en français : « Mercredi 9 décembre ». */
+/** « 9 décembre » : date d'un commit dans l'admin (chaîne ISO). Vide si illisible. */
+export function formatDay(iso, timeZone) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const p = zonedParts(date, timeZone);
+  return `${p.day === 1 ? '1er' : p.day} ${MONTHS[p.month - 1]}`;
+}
+
 export function formatLongDate(date, timeZone) {
   const p = zonedParts(date, timeZone);
   const weekday = WEEKDAYS_LONG[p.weekday];

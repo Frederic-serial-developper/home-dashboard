@@ -24,6 +24,7 @@ from . import __version__
 from .admin import AdminService, SettingsError, settings_of, source_labels
 from .config import Config
 from .transport import TransportService
+from .updater import UpdateError
 from .weather import WeatherService
 
 log = logging.getLogger(__name__)
@@ -43,6 +44,11 @@ _CONTENT_TYPES = {
 }
 
 Response = Tuple[int, Dict[str, str], bytes]
+
+
+#: Routes ``POST`` de l'admin (toutes en JSON).
+ADMIN_POSTS = ("/api/admin/settings", "/api/admin/restart", "/api/admin/close-kiosk",
+               "/api/admin/update/check", "/api/admin/update/install")
 
 
 @dataclass
@@ -108,7 +114,7 @@ class QuaiApp:
             return _json({"error": "admin indisponible"}, HTTPStatus.NOT_FOUND)
         if (method, path) == ("GET", "/api/admin"):
             return _json(self.api_admin())
-        if method != "POST" or path not in ("/api/admin/settings", "/api/admin/restart", "/api/admin/close-kiosk"):
+        if method != "POST" or path not in ADMIN_POSTS:
             return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
         # Exiger du JSON bloque les envois depuis une autre page web (pas de requête
         # « simple » possible en application/json sans accord du serveur).
@@ -119,6 +125,11 @@ class QuaiApp:
             if path == "/api/admin/restart":
                 log.info("Redémarrage demandé depuis l'admin")
                 return _json(self.admin.restart())
+            if path == "/api/admin/update/check":
+                return _json(self.admin.update_check())
+            if path == "/api/admin/update/install":
+                log.info("Mise à jour demandée depuis l'admin")
+                return _json(self.admin.update_install())
             if path == "/api/admin/close-kiosk":
                 log.info("Fermeture de l'affichage demandée depuis l'admin")
                 return _json(self.admin.close_kiosk())
@@ -126,6 +137,8 @@ class QuaiApp:
             result = self.admin.update(self.config, changes or {})
             log.info("Réglages modifiés depuis l'admin : %s", ", ".join(changes or {}))
             return _json(result)
+        except UpdateError as exc:
+            return _json({"error": str(exc), "details": exc.details}, HTTPStatus.CONFLICT)
         except (ValueError, UnicodeDecodeError) as exc:
             message = str(exc) if isinstance(exc, SettingsError) else "Requête invalide"
             return _json({"error": message}, HTTPStatus.BAD_REQUEST)
@@ -146,9 +159,13 @@ class QuaiApp:
                 "host": c.general.host,
                 "port": c.general.port,
                 "python": platform.python_version(),
+                "timezone": c.general.timezone,
                 "config_file": str(self.admin.config_path) if self.admin.config_path else None,
                 "can_restart": self.admin.on_restart is not None,
                 "can_close_kiosk": self.admin.on_close_kiosk is not None,
+                "can_update": self.admin.updater is not None,
+                "commit": self.admin.updater.current() if self.admin.updater else None,
+                "deploy_pending": self.admin.updater.deploy_pending() if self.admin.updater else False,
             },
         }
 

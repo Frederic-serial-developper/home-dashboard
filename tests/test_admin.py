@@ -18,6 +18,7 @@ from quai.admin import (
     write_settings,
 )
 from quai.config import load_config, tomllib
+from quai.updater import UpdateError
 from quai.demo import DEMO_API_KEY, make_demo_fetch
 from quai.server import QuaiApp
 from quai.stops import StopResolver
@@ -115,7 +116,7 @@ class TomlWriteTest(unittest.TestCase):
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["config.toml"])
 
 
-def build_app(config_path=None, restart=None, close_kiosk=None):
+def build_app(config_path=None, restart=None, close_kiosk=None, updater=None):
     now = paris(2026, 12, 9, 7, 38)
     config = make_config(prim={"api_key": DEMO_API_KEY})
     clock = lambda: now  # noqa: E731
@@ -125,7 +126,7 @@ def build_app(config_path=None, restart=None, close_kiosk=None):
         weather=WeatherService(config, fetch, clock),
         transport=TransportService(config, fetch, clock, StopResolver(None, fetch)),
     )
-    app.admin = AdminService(config_path, app.reconfigure, restart, close_kiosk)
+    app.admin = AdminService(config_path, app.reconfigure, restart, close_kiosk, updater)
     return app
 
 
@@ -146,6 +147,7 @@ class AdminRoutesTest(unittest.TestCase):
         self.assertEqual(data["labels"]["departures:43147"], "Départs La Verrière")
         self.assertFalse(data["system"]["can_restart"])
         self.assertFalse(data["system"]["can_close_kiosk"])
+        self.assertFalse(data["system"]["can_update"])
         self.assertNotIn("api_key", body.decode())
 
     def test_update_applies_everywhere_in_memory(self):
@@ -188,6 +190,41 @@ class AdminRoutesTest(unittest.TestCase):
         self.assertEqual(post(app, "/api/admin/restart", {}), (200, {"ok": True}))
         self.assertEqual(calls, [1])
         self.assertEqual(post(build_app(), "/api/admin/restart", {})[0], 400)
+
+    def test_update_routes(self):
+        class FakeUpdater:
+            def __init__(self):
+                self.fail_install = False
+
+            def current(self):
+                return "abc1234"
+
+            def deploy_pending(self):
+                return True
+
+            def check(self):
+                return {"current": "abc1234", "available": 1, "commits": [], "deploy_changed": False}
+
+            def install(self):
+                if self.fail_install:
+                    raise UpdateError("Mise à jour annulée : des tests échouent", "FAIL: test_x")
+                return {"previous": "abc1234", "current": "def5678", "deploy_changed": False}
+
+        calls = []
+        fake = FakeUpdater()
+        app = build_app(restart=lambda: calls.append("restart"), updater=fake)
+        system = json.loads(app.handle("GET", "/api/admin")[2])["system"]
+        self.assertEqual((system["can_update"], system["commit"], system["deploy_pending"]), (True, "abc1234", True))
+        self.assertEqual(post(app, "/api/admin/update/check", {})[1]["available"], 1)
+        self.assertEqual(calls, [])
+        self.assertEqual(post(app, "/api/admin/update/install", {}), (200, fake.install()))
+        self.assertEqual(calls, ["restart"])
+        fake.fail_install = True
+        status, data = post(app, "/api/admin/update/install", {})
+        self.assertEqual((status, data["details"]), (409, "FAIL: test_x"))
+        self.assertEqual(calls, ["restart"], "pas de redémarrage après un échec")
+        self.assertEqual(post(app, "/api/admin/update/check", {}, "text/plain")[0], 415)
+        self.assertEqual(post(build_app(), "/api/admin/update/check", {})[0], 400)
 
     def test_close_kiosk(self):
         calls = []

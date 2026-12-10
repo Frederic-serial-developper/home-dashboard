@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from .config import Config, parse_clock
+from .updater import Updater
 
 #: Réglage → (section TOML, clé TOML, type attendu).
 SETTINGS: Dict[str, Tuple[str, str, type]] = {
@@ -231,12 +232,14 @@ class AdminService:
     :param on_change: reçoit la nouvelle configuration après chaque modification.
     :param on_restart: demande le redémarrage du serveur.
     :param on_close_kiosk: ferme le navigateur plein écran (``kiosk.sh stop``).
+    :param updater: mise à jour par git ; ``None`` (démo) la désactive.
     """
 
     config_path: Optional[Path]
     on_change: Callable[[Config], None]
     on_restart: Optional[Callable[[], None]] = None
     on_close_kiosk: Optional[Callable[[], None]] = None
+    updater: Optional[Updater] = None
 
     def update(self, config: Config, changes: Mapping[str, Any]) -> Dict[str, Any]:
         new, values = apply_settings(config, changes)
@@ -255,6 +258,19 @@ class AdminService:
             raise SettingsError("Redémarrage indisponible")
         self.on_restart()
         return {"ok": True}
+
+    def update_check(self) -> Dict[str, Any]:
+        if self.updater is None:
+            raise SettingsError("Mise à jour indisponible")
+        return self.updater.check()
+
+    def update_install(self) -> Dict[str, Any]:
+        """Installe la mise à jour trouvée ; si les tests passent, redémarre le serveur."""
+        if self.updater is None or self.on_restart is None:
+            raise SettingsError("Mise à jour indisponible")
+        result = self.updater.install()
+        self.on_restart()
+        return result
 
     def close_kiosk(self) -> Dict[str, Any]:
         if self.on_close_kiosk is None:

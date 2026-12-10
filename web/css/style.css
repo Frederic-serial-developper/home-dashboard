@@ -788,6 +788,28 @@ body.admin-open .admin { opacity: 1; transform: none; }
 .adm-src--bad .adm-src__state { color: var(--bad); }
 
 .adm-actions { display: flex; flex-direction: column; gap: 0.5rem; }
+
+/* Mise à jour (onglet État) */
+.adm-upd { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
+.adm-upd__msg { margin: 0; font-size: 0.875rem; line-height: 1.35; color: var(--text-2); }
+.adm-upd__msg--ok { color: var(--ok); }
+.adm-upd__msg--warn { color: var(--warn); }
+.adm-upd__msg--bad { color: var(--bad); font-weight: 600; }
+.adm-upd__details {
+  margin: 0;
+  max-height: 8rem;
+  overflow: auto;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+.adm-upd__list { display: flex; flex-direction: column; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
+.adm-upd__list li { display: flex; flex-direction: column; font-size: 0.875rem; }
+.adm-upd__list small { color: var(--text-3); font-size: 0.75rem; }
 .adm-btn {
   min-height: 3.25rem;
   padding: 0 1rem;

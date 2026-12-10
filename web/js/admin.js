@@ -34,6 +34,9 @@ const admin = {
   /** Bouton qui attend un second toucher pour confirmer (`restart`, `kiosk`), et jusqu'à quand. */
   confirm: { action: '', until: 0 },
   restarting: false,
+  /** Mise à jour : `busy` ('' | 'check' | 'install'), dernier résultat de recherche, dernière erreur. */
+  update: { busy: '', result: null, error: '', details: '' },
+  restartText: '',
 };
 
 /**
@@ -53,6 +56,7 @@ export function openAdmin() {
   admin.open = true;
   admin.tab = 'settings';
   admin.confirm.until = 0;
+  admin.update = { busy: '', result: null, error: '', details: '' };
   admin.el.hidden = false;
   admin.el.setAttribute('aria-hidden', 'false');
   // Une image plus tard, pour que la transition d'ouverture se joue.
@@ -90,7 +94,7 @@ async function postJson(path, payload) {
     body: JSON.stringify(payload),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { details: data.details || '' });
   return data;
 }
 
@@ -157,8 +161,42 @@ function confirmThen(action, run) {
   }
 }
 
+/** Étape 1 : `git fetch` et liste des nouveautés (rien n'est modifié). */
+async function checkUpdate() {
+  admin.update = { busy: 'check', result: null, error: '', details: '' };
+  render();
+  try {
+    admin.update.result = await postJson('api/admin/update/check', {});
+  } catch (error) {
+    admin.update.error = error.message || 'Recherche impossible';
+    admin.update.details = error.details || '';
+  }
+  admin.update.busy = '';
+  render();
+}
+
+/** Étape 2 : installation, tests, puis redémarrage (ou retour arrière si les tests échouent). */
+async function installUpdate() {
+  admin.update.busy = 'install';
+  admin.update.error = '';
+  render();
+  try {
+    const result = await postJson('api/admin/update/install', {});
+    admin.restarting = true;
+    admin.restartText = result.deploy_changed
+      ? `Mise à jour installée (${result.current}). Redémarrage… Pensez à lancer ./deploy/update.sh en SSH.`
+      : `Mise à jour installée (${result.current}). Redémarrage… l'écran se rechargera tout seul.`;
+    render();
+    admin.hooks.onRestart();
+  } catch (error) {
+    admin.update = { busy: '', result: null, error: error.message || 'Mise à jour impossible', details: error.details || '' };
+    render();
+  }
+}
+
 async function restart() {
   admin.restarting = true;
+  admin.restartText = '';
   render();
   try {
     await postJson('api/admin/restart', {});
@@ -207,6 +245,8 @@ function onClick(event) {
     case 'reload': window.location.reload(); break;
     case 'restart': confirmThen('restart', restart); break;
     case 'kiosk': confirmThen('kiosk', closeKiosk); break;
+    case 'update-check': if (!admin.update.busy) checkUpdate(); break;
+    case 'update-install': if (!admin.update.busy) confirmThen('update-install', installUpdate); break;
     default: break;
   }
 }
@@ -224,6 +264,7 @@ function render() {
       role="tab" aria-selected="${admin.tab === id}">${label}</button>`).join('');
   let content;
   if (admin.restarting) content = restartingHtml();
+  else if (admin.update.busy === 'install') content = busyHtml('Installation de la mise à jour… vérification par les tests.');
   else if (!admin.data) content = `<div class="adm-empty">${esc(admin.error || 'Chargement…')}</div>`;
   else content = admin.tab === 'settings' ? settingsHtml() : statusHtml();
   const html = `
@@ -324,7 +365,7 @@ function statusHtml() {
     ? `http://${system.hostname}.local:${system.port}/admin`
     : `Écran du Pi seulement (${system.host})`;
   const info = [
-    ['Version', `${health.version}${health.demo ? ' · démo' : ''}`],
+    ['Version', `${health.version}${system.commit ? ` · ${system.commit}` : ''}${health.demo ? ' · démo' : ''}`],
     ['En marche depuis', L.durationText(health.uptime_s)],
     ['Clé PRIM', health.prim_key ? 'Renseignée' : 'Absente'],
     ['Adresse', address],
@@ -351,12 +392,46 @@ function statusHtml() {
           ${dangerBtn('restart', 'Redémarrer le service', system.can_restart)}
           ${dangerBtn('kiosk', 'Fermer l\'affichage', system.can_close_kiosk)}
         </div>
+        ${updateHtml(system, confirming)}
         <div class="adm-info">${info}</div>
       </section>
     </div>`;
 }
 
 function restartingHtml() {
-  return `<div class="adm-empty"><span class="adm-spinner" aria-hidden="true"></span>
-    Redémarrage du service… l'écran se rechargera tout seul.</div>`;
+  return busyHtml(admin.restartText || 'Redémarrage du service… l\'écran se rechargera tout seul.');
+}
+
+function busyHtml(text) {
+  return `<div class="adm-empty"><span class="adm-spinner" aria-hidden="true"></span>${esc(text)}</div>`;
+}
+
+/** Bloc « Mise à jour » de l'onglet État. */
+function updateHtml(system, confirming) {
+  if (!system.can_update) return '';
+  const u = admin.update;
+  const r = u.result;
+  let body = '';
+  if (u.error) {
+    body = `<p class="adm-upd__msg adm-upd__msg--bad">${esc(u.error)}</p>
+      ${u.details ? `<pre class="adm-upd__details">${esc(u.details)}</pre>` : ''}`;
+  } else if (r && !r.available) {
+    body = `<p class="adm-upd__msg adm-upd__msg--ok">À jour (${esc(r.current)})</p>`;
+  } else if (r) {
+    const list = r.commits.slice(0, 6).map((c) => `
+      <li><b>${esc(c.title)}</b><small>${esc(c.sha)} · ${esc(L.formatDay(c.date, admin.data.system.timezone))}</small></li>`).join('');
+    const more = r.commits.length > 6 ? `<li><small>… et ${r.commits.length - 6} autres</small></li>` : '';
+    body = `
+      <ul class="adm-upd__list">${list}${more}</ul>
+      ${r.deploy_changed ? '<p class="adm-upd__msg adm-upd__msg--warn">Touche l\'installation (deploy/) : il faudra aussi lancer ./deploy/update.sh en SSH.</p>' : ''}
+      <button class="adm-btn adm-btn--danger tap${confirming('update-install') ? ' is-confirm' : ''}" data-adm="update-install">
+        ${confirming('update-install') ? 'Toucher encore pour confirmer' : `Installer ${r.available === 1 ? 'la mise à jour' : `les ${r.available} mises à jour`}`}</button>`;
+  }
+  const label = u.busy === 'check' ? 'Recherche…' : 'Rechercher une mise à jour';
+  return `
+    <div class="adm-upd">
+      ${system.deploy_pending ? '<p class="adm-upd__msg adm-upd__msg--warn">Une mise à jour attend une installation : lancez ./deploy/update.sh en SSH.</p>' : ''}
+      <button class="adm-btn tap" data-adm="update-check" ${u.busy ? 'disabled' : ''}>${label}</button>
+      ${body}
+    </div>`;
 }

@@ -35,12 +35,15 @@ from .schedule import FORCE_NONE, find_active_slot
 from .server import QuaiApp, create_server
 from .stops import StopResolver, search_stop_areas
 from .transport import TransportService, check_report
+from .updater import Updater
 from .weather import WeatherService
 
 log = logging.getLogger("quai")
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 KIOSK_SCRIPT = PROJECT_DIR / "deploy" / "kiosk.sh"
+#: Retient qu'une mise à jour faite depuis l'admin attend ``./deploy/update.sh`` (qui l'efface).
+UPDATE_STATE_FILE = PROJECT_DIR / ".cache" / "update.json"
 
 
 def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
@@ -141,7 +144,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     # En démo, les réglages ne sont appliqués qu'en mémoire (config.toml n'est pas modifié),
     # et l'affichage plein écran n'existe pas.
     app.admin = AdminService(None if args.demo else config_path, app.reconfigure, request_restart,
-                             None if args.demo or not KIOSK_SCRIPT.is_file() else _close_kiosk)
+                             None if args.demo or not KIOSK_SCRIPT.is_file() else _close_kiosk,
+                             None if args.demo else Updater(PROJECT_DIR, UPDATE_STATE_FILE))
 
     # systemd arrête le service par SIGTERM : on sort proprement.
     signal.signal(signal.SIGTERM, _stop_on_signal)

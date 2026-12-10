@@ -26,3 +26,6 @@ python3 -m unittest discover -s tests >/dev/null 2>&1 \
 ARGS=()
 grep -qs "deploy/kiosk.sh start" "$HOME/.config/labwc/autostart" || ARGS+=(--no-kiosk)
 "$DIR/deploy/install.sh" "${ARGS[@]}"
+
+# Plus d'installation en attente (bandeau de l'admin après une mise à jour qui touchait deploy/).
+rm -f "$DIR/.cache/update.json"

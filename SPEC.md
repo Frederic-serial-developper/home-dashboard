@@ -427,7 +427,8 @@ Hors plage : `"active": false`, `"panels": []`, `"next_slot": { "name": "Soir", 
 Valeurs possibles de `status` : `on_time`, `delayed`, `cancelled`, `unknown`.
 Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 
-**`GET /api/admin`**, **`POST /api/admin/settings`**, **`POST /api/admin/restart`**, **`POST /api/admin/close-kiosk`** — interface d'admin
+**`GET /api/admin`**, **`POST /api/admin/settings`**, **`POST /api/admin/restart`**, **`POST /api/admin/close-kiosk`**,
+**`POST /api/admin/update/check`**, **`POST /api/admin/update/install`** — interface d'admin
 (appui long de 1,5 s sur l'heure, ou page `/admin`). Réglages modifiables : `night_mode.enabled`,
 `night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`.
 Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
@@ -436,6 +437,14 @@ lignes concernées (en mode démo : en mémoire seulement). Les requêtes `POST`
 `python3 -m quai` dans le même processus (`execve`), sous systemd comme à la main. La fermeture de
 l'affichage lance `deploy/kiosk.sh stop` (Chromium de Quai et sa boucle de relance ; le serveur
 continue) ; indisponible en mode démo.
+
+Mise à jour (`quai/updater.py`, sans `sudo`, indisponible en démo) : `update/check` vérifie le dépôt
+(aucun fichier suivi modifié, branche suivie), fait `git fetch` et liste les commits nouveaux ;
+`update/install` avance (`--ff-only`) jusqu'au commit vu par la recherche et pas au-delà, lance
+`python3 -m unittest discover -s tests` (120 s max) et, en cas d'échec, revient au commit précédent
+(`git reset --hard`, réponse 409 avec la fin de la sortie des tests) ; sinon le serveur redémarre.
+Une seule opération à la fois. Une mise à jour qui touche `deploy/` est notée dans
+`.cache/update.json` (bandeau dans l'admin) jusqu'au prochain `./deploy/update.sh`.
 
 **`GET /api/health`** — état du serveur et date du dernier succès de chaque source (pour le diagnostic).
 

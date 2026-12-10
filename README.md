@@ -85,7 +85,8 @@ Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisa
   version, durée de fonctionnement, clé PRIM présente ou non, adresse.
 - **Maintenance** : rafraîchir les données, recharger l'écran, redémarrer le service
   (deuxième toucher pour confirmer ; l'écran se recharge tout seul), fermer l'affichage plein
-  écran pour revenir au bureau (deuxième toucher pour confirmer).
+  écran pour revenir au bureau (deuxième toucher pour confirmer), mettre à jour depuis git
+  (voir [Mise à jour](#5-mise-à-jour)).
 
 L'admin n'est pas protégée par un code : quiconque touche l'écran, ou ouvre `/admin` depuis le
 réseau local quand `host = "0.0.0.0"`, peut changer ces réglages. Elle se referme seule après
@@ -291,6 +292,25 @@ cd ~/quai
 ```
 Le script récupère la dernière version, lance les tests, réapplique l'installation et redémarre
 le service. L'écran se recharge tout seul dans la minute.
+
+### Depuis l'admin (sans SSH)
+Onglet **État** → **Rechercher une mise à jour** : le Pi récupère les nouveautés (`git fetch`) et
+les liste, sans rien modifier. **Installer** (deuxième toucher pour confirmer) :
+1. le code avance jusqu'à la version listée, et rien de plus (`git merge --ff-only`) ;
+2. les tests sont lancés ; **s'ils échouent, le code revient à la version d'avant** et l'erreur
+   s'affiche, sans redémarrage ;
+3. s'ils passent, le service redémarre et l'écran se recharge tout seul.
+
+Tout se fait sans `sudo` : seul le code change. Si la mise à jour touche `deploy/` (service
+systemd, installation, kiosque), l'admin le signale et un bandeau reste affiché jusqu'à ce que
+`./deploy/update.sh` soit lancé en SSH.
+
+Conditions : dossier cloné avec git, branche qui suit le dépôt distant, aucun fichier du dépôt
+modifié sur le Pi (`config.toml` ne compte pas), et `git pull` qui marche sans mot de passe
+(dépôt public en HTTPS, ou clé SSH sans phrase de passe). Sinon, l'admin dit ce qui bloque.
+Si une version installée ainsi ne démarre plus, l'ancien commit est noté dans le journal
+(`journalctl -u quai | grep "Mise à jour"`) : `git reset --hard <commit>` puis
+`sudo systemctl restart quai`.
 
 ### Sans git
 1. Remplacer le contenu du dossier `~/quai` par la nouvelle version **en gardant `config.toml`**
