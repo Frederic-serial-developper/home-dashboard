@@ -9,6 +9,7 @@ La réponse suit le format Navitia ::
         .application_periods[]   {"begin": "20261209T050000", "end": "…"}  (heure locale)
         .severity.effect         NO_SERVICE | REDUCED_SERVICE | SIGNIFICANT_DELAYS | …
         .severity.name           ex. « bloquante », « perturbée », « information »
+        .tags[]                  ex. « Ascenseur » (pannes d'équipement en gare)
         .messages[]              {"text": "<p>…</p>", "channel": {"types": ["web"], …}}
 """
 
@@ -49,6 +50,9 @@ DELAY_KEYWORDS = (
 )
 #: Causes ou catégories correspondant à des travaux programmés.
 WORKS_WORDS = ("travaux",)
+#: Tags (normalisés) des pannes d'équipement en gare. IDFM les publie avec
+#: l'effet SIGNIFICANT_DELAYS alors qu'elles ne retardent aucun train.
+EQUIPMENT_TAG_WORDS = ("ascenseur", "escalator", "escalier")
 
 
 @dataclass(frozen=True)
@@ -130,8 +134,19 @@ def is_active(disruption: Dict[str, Any], now: datetime) -> bool:
     return False
 
 
+def is_equipment_outage(disruption: Dict[str, Any]) -> bool:
+    """Vrai si la perturbation concerne un équipement en gare (ascenseur, escalier mécanique…)."""
+    tags = normalize(" ".join(str(t) for t in disruption.get("tags") or []))
+    return any(word in tags for word in EQUIPMENT_TAG_WORDS)
+
+
 def disruption_level(disruption: Dict[str, Any]) -> str:
-    """``disrupted`` pour une interruption ou forte perturbation, ``info`` sinon."""
+    """``disrupted`` pour une interruption ou forte perturbation, ``info`` sinon.
+
+    Une panne d'équipement en gare reste ``info``, quelle que soit sa gravité déclarée.
+    """
+    if is_equipment_outage(disruption):
+        return INFO
     severity = disruption.get("severity") or {}
     if str(severity.get("effect", "")).upper() in DISRUPTED_EFFECTS:
         return DISRUPTED
@@ -148,7 +163,11 @@ def is_delay_or_cancellation(disruption: Dict[str, Any]) -> bool:
     retards importants ; sinon, si elle n'est pas liée à des travaux et que
     son texte parle de retard, de suppression ou d'interruption. Les données
     IDFM renseignant souvent mal ``severity.effect``, le texte sert de filet.
+    Les pannes d'équipement en gare (voir :func:`is_equipment_outage`) sont
+    toujours écartées.
     """
+    if is_equipment_outage(disruption):
+        return False
     severity = disruption.get("severity") or {}
     if str(severity.get("effect", "")).upper() in DELAY_EFFECTS:
         return True

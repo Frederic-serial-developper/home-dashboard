@@ -11,6 +11,7 @@ from quai.traffic import (
     disruption_level,
     is_active,
     is_delay_or_cancellation,
+    is_equipment_outage,
     parse_line_reports,
     strip_html,
 )
@@ -79,6 +80,22 @@ class TrafficTest(unittest.TestCase):
             self.assertTrue(is_delay_or_cancellation({"severity": {"effect": effect}}), effect)
         # L'effet l'emporte, même pour des travaux.
         self.assertTrue(is_delay_or_cancellation({"cause": "travaux", "severity": {"effect": "NO_SERVICE"}}))
+
+    def test_equipment_outage_ignored(self):
+        # Forme réelle publiée par IDFM pour une panne d'ascenseur.
+        lift = {"tags": ["Ascenseur"], "cause": "perturbation", "category": "Incidents",
+                "severity": {"name": "perturbée", "effect": "SIGNIFICANT_DELAYS"},
+                "messages": [{"text": "LA DEFENSE Panne de l'ascenseur situé Souterrain <> Quais 2/4"}]}
+        self.assertTrue(is_equipment_outage(lift))
+        self.assertFalse(is_delay_or_cancellation(lift))
+        self.assertEqual(disruption_level(lift), INFO)
+        self.assertFalse(is_equipment_outage({"tags": []}))
+        self.assertFalse(is_equipment_outage({}))
+
+        lift["status"] = "active"
+        payload = {"disruptions": [lift]}
+        self.assertEqual(parse_line_reports(payload, NOW, only_delays=True).level, NORMAL)
+        self.assertEqual(parse_line_reports(payload, NOW).level, INFO)
 
     def test_delay_detected_by_text(self):
         def disruption(text, **extra):
