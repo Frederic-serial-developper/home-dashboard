@@ -72,8 +72,16 @@ run_loop() {
   done
 }
 
+# Vrai si le fichier PID désigne bien la boucle de relance de ce script. Après un
+# redémarrage ou un plantage, le numéro peut avoir été repris par un autre programme :
+# il ne faut alors ni croire l'affichage lancé, ni tuer ce programme.
 is_running() {
-  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+  local pid
+  [ -f "$PIDFILE" ] || return 1
+  pid="$(cat "$PIDFILE" 2>/dev/null)"
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null || return 1
+  ps -p "$pid" -o args= 2>/dev/null | grep -qF -- "kiosk.sh _loop"
 }
 
 stop() {

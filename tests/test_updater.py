@@ -55,6 +55,16 @@ class UpdaterTest(unittest.TestCase):
         if push:
             git(self.dev, "push")
 
+    def test_install_skips_deploy_script_tests(self):
+        # Les tests de deploy/*.sh relancent la suite : sautés pendant une mise à jour (délai de 120 s).
+        self.commit("tests/test_env.py", "import os, unittest\n\nclass T(unittest.TestCase):\n"
+                    "    def test_env(self):\n"
+                    "        self.assertEqual(os.environ.get('QUAI_SKIP_DEPLOY_TESTS'), '1')\n",
+                    "test de l'environnement", push=True)
+        self.updater.check()
+        self.updater.install()
+        self.assertEqual(self.head(), git(self.dev, "rev-parse", "HEAD"))
+
     def head(self):
         return git(self.pi, "rev-parse", "HEAD")
 

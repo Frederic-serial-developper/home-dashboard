@@ -31,6 +31,9 @@ log = logging.getLogger(__name__)
 FETCH_TIMEOUT_S = 30
 GIT_TIMEOUT_S = 15
 TESTS_TIMEOUT_S = 120
+#: Variable qui fait sauter les tests des scripts de déploiement (lents, et qui
+#: relancent eux-mêmes la suite) quand la suite vérifie une mise à jour.
+SKIP_DEPLOY_TESTS_ENV = "QUAI_SKIP_DEPLOY_TESTS"
 #: Dossiers dont la modification demande ``./deploy/update.sh`` (droits administrateur).
 DEPLOY_PATHS = ("deploy/",)
 #: Lignes de sortie des tests renvoyées à l'admin en cas d'échec.
@@ -163,7 +166,8 @@ class Updater:
     def _run_tests(self) -> Tuple[bool, str]:
         try:
             done = self._run([self._python, "-m", "unittest", "discover", "-s", "tests"],
-                             cwd=str(self.repo), capture_output=True, text=True, timeout=TESTS_TIMEOUT_S)
+                             cwd=str(self.repo), capture_output=True, text=True, timeout=TESTS_TIMEOUT_S,
+                             env={**os.environ, SKIP_DEPLOY_TESTS_ENV: "1"})
         except subprocess.TimeoutExpired:
             return False, f"Tests interrompus après {TESTS_TIMEOUT_S} s"
         except OSError as exc:

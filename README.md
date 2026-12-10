@@ -296,7 +296,9 @@ cd ~/quai
 ./deploy/update.sh
 ```
 Le script récupère la dernière version, lance les tests, réapplique l'installation et redémarre
-le service. L'écran se recharge tout seul dans la minute.
+le service. L'écran se recharge tout seul dans la minute. **Si des tests échouent, le dossier
+revient à la version d'avant** et rien n'est réinstallé : le service continue avec l'ancienne
+version. `./deploy/update.sh --force` installe malgré tout.
 
 ### Depuis l'admin (sans SSH)
 Onglet **Maintenance** → **Rechercher une mise à jour** : le Pi récupère les nouveautés (`git fetch`) et

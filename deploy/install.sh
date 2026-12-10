@@ -13,6 +13,8 @@ set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 USER_NAME="$(id -un)"
+# Ligne de démarrage de l'affichage ; %q protège un chemin avec espaces (sinon inchangé).
+LINE="$(printf '%q' "$DIR/deploy/kiosk.sh") start"
 KIOSK=1
 [ "${1:-}" = "--no-kiosk" ] && KIOSK=0
 
@@ -25,13 +27,22 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 
-# 1. Python ≥ 3.11 (tomllib)
+# Échappe un texte pour le côté remplacement d'une commande sed s|…|…|.
+sed_escape() { printf '%s' "$1" | sed -e 's/[\\|&]/\\&/g'; }
+
+# 1. Python ≥ 3.11 (tomllib) : celui-là même que lancera le service.
 step "Vérification de Python"
-if ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
-  echo "Python 3.11 ou plus est nécessaire (trouvé : $(python3 --version 2>&1))." >&2
+PYTHON="$(command -v python3 || true)"
+if [ -z "$PYTHON" ]; then
+  echo "python3 est introuvable (sudo apt install python3)." >&2
   exit 1
 fi
-ok "$(python3 --version)"
+PYTHON="$(cd "$(dirname "$PYTHON")" && pwd -P)/$(basename "$PYTHON")"
+if ! "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
+  echo "Python 3.11 ou plus est nécessaire (trouvé : $("$PYTHON" --version 2>&1))." >&2
+  exit 1
+fi
+ok "$("$PYTHON" --version) ($PYTHON)"
 
 # 2. Configuration
 step "Configuration"
@@ -42,7 +53,7 @@ else
   ok "config.toml créé à partir de config.example.toml"
 fi
 chmod 600 "$DIR/config.toml"   # contient la clé API
-if (cd "$DIR" && python3 -c 'from quai.config import load_config; load_config("config.toml")'); then
+if (cd "$DIR" && "$PYTHON" -c 'from quai.config import load_config; load_config("config.toml")'); then
   ok "config.toml est valide"
 else
   warn "config.toml contient une erreur (voir ci-dessus) : corrigez-la puis relancez ce script"
@@ -50,7 +61,8 @@ fi
 
 # 3. Service systemd
 step "Service systemd « quai »"
-sed -e "s|@USER@|$USER_NAME|g" -e "s|@DIR@|$DIR|g" "$DIR/deploy/quai.service" \
+sed -e "s|@USER@|$(sed_escape "$USER_NAME")|g" -e "s|@DIR@|$(sed_escape "$DIR")|g" \
+    -e "s|@PYTHON@|$(sed_escape "$PYTHON")|g" "$DIR/deploy/quai.service" \
   | sudo tee /etc/systemd/system/quai.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable quai >/dev/null 2>&1
@@ -64,7 +76,6 @@ if [ "$KIOSK" -eq 1 ]; then
     sudo apt-get update -qq && sudo apt-get install -y -qq chromium
   fi
   chmod +x "$DIR/deploy/kiosk.sh"
-  LINE="$DIR/deploy/kiosk.sh start"
 
   # labwc (Raspberry Pi OS Bookworm récent et Trixie)
   mkdir -p "$HOME/.config/labwc"
@@ -75,7 +86,7 @@ if [ "$KIOSK" -eq 1 ]; then
   # wayfire (premières versions de Bookworm)
   if [ -f "$HOME/.config/wayfire.ini" ] && ! grep -qF "$LINE" "$HOME/.config/wayfire.ini"; then
     grep -q '^\[autostart\]' "$HOME/.config/wayfire.ini" || printf '\n[autostart]\n' >> "$HOME/.config/wayfire.ini"
-    sed -i "/^\[autostart\]/a quai = $LINE" "$HOME/.config/wayfire.ini"
+    sed -i "/^\[autostart\]/a quai = $(sed_escape "$LINE")" "$HOME/.config/wayfire.ini"
     ok "wayfire : ~/.config/wayfire.ini"
   fi
 

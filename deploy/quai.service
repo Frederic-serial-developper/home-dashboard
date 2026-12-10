@@ -1,5 +1,6 @@
 # Service systemd du serveur Quai.
-# Modèle : install.sh remplace @USER@ et @DIR@ puis l'installe dans /etc/systemd/system/.
+# Modèle : install.sh remplace les marqueurs USER, DIR et PYTHON (entourés de @)
+# puis l'installe dans /etc/systemd/system/.
 
 [Unit]
 Description=Quai - tableau de bord (serveur)
@@ -10,7 +11,7 @@ Wants=network-online.target
 Type=simple
 User=@USER@
 WorkingDirectory=@DIR@
-ExecStart=/usr/bin/python3 -m quai --config @DIR@/config.toml
+ExecStart="@PYTHON@" -m quai --config "@DIR@/config.toml"
 # Fichier facultatif pour la clé : QUAI_PRIM_API_KEY=...
 EnvironmentFile=-/etc/default/quai
 Environment=PYTHONUNBUFFERED=1

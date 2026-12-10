@@ -7,7 +7,7 @@
 set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-LINE="$DIR/deploy/kiosk.sh start"
+LINE="$(printf '%q' "$DIR/deploy/kiosk.sh") start"   # même ligne que install.sh
 
 "$DIR/deploy/kiosk.sh" stop || true
 
@@ -16,7 +16,11 @@ sudo rm -f /etc/systemd/system/quai.service
 sudo systemctl daemon-reload
 
 for file in "$HOME/.config/labwc/autostart" "$HOME/.config/wayfire.ini" "$HOME/.config/lxsession/LXDE-pi/autostart"; do
-  [ -f "$file" ] && sed -i "\|$LINE|d" "$file"
+  if [ -f "$file" ]; then
+    # grep -F : le chemin n'est pas interprété comme une expression régulière.
+    grep -vF -- "$LINE" "$file" > "$file.quai-tmp" || true
+    cat "$file.quai-tmp" > "$file" && rm -f "$file.quai-tmp"
+  fi
 done
 
 echo "Quai est désinstallé. Le dossier $DIR n'a pas été supprimé."
