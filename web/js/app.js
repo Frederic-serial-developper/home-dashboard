@@ -11,6 +11,7 @@
 
 import * as L from './lib.js';
 import { icon, installIcons } from './icons.js';
+import { closeAdmin, installAdmin, isAdminOpen, openAdmin } from './admin.js';
 
 const WEATHER_POLL_MS = 60_000;      // le serveur garde la météo 10 min en cache
 const CONFIG_POLL_MS = 60_000;       // détecte un redémarrage du serveur (mise à jour)
@@ -19,6 +20,8 @@ const SHEET_TIMEOUT_MS = 30_000;     // un panneau se referme seul après 30 s
 const WAKE_MS = 60_000;              // un toucher en mode nuit rallume 60 s
 const PEEK_MS = 30_000;              // aperçu des trains hors plage : 30 s
 const SWIPE_CLOSE_PX = 70;
+const LONG_PRESS_MS = 1_500;         // appui long sur l'heure : admin
+const RESTART_POLL_MS = 2_000;       // après un redémarrage, attente du nouveau serveur
 
 const state = {
   config: null,
@@ -532,7 +535,8 @@ function installSwipe() {
 function updateNight() {
   const night = state.config?.night_mode;
   const auto = !!night?.enabled && L.isNightTime(new Date(), tz(), night.start, night.end);
-  const dimmed = state.manualDim || (auto && Date.now() > state.wakeUntil);
+  // Jamais assombri pendant l'admin : on règle l'écran, on doit le voir.
+  const dimmed = !isAdminOpen() && (state.manualDim || (auto && Date.now() > state.wakeUntil));
   document.body.classList.toggle('is-dimmed', dimmed);
 }
 
@@ -547,9 +551,50 @@ function wake(event) {
 
 // ───────────────────────────── Interactions ─────────────────────────────
 
+// ───────────────────────────── Admin ─────────────────────────────
+
+const longPress = { timer: 0, fired: false };
+
+/** Appui long (1,5 s) sur l'heure : ouvre l'admin, sans déclencher la luminosité. */
+function installLongPress() {
+  const cancel = () => {
+    clearTimeout(longPress.timer);
+    for (const el of $$('.js-clock')) el.classList.remove('is-pressing');
+  };
+  document.addEventListener('pointerdown', (event) => {
+    const clock = event.target.closest('.js-clock');
+    if (!clock) return;
+    longPress.fired = false;
+    clock.classList.add('is-pressing');
+    longPress.timer = setTimeout(() => {
+      cancel();
+      longPress.fired = true;
+      closeSheet();
+      openAdmin();
+      updateNight();
+    }, LONG_PRESS_MS);
+  });
+  document.addEventListener('pointerup', cancel);
+  document.addEventListener('pointercancel', cancel);
+}
+
+/** Le serveur redémarre : on attend le nouveau, puis loadConfig recharge la page. */
+function waitForRestart() {
+  const started = Date.now();
+  const poll = setInterval(() => {
+    if (Date.now() - started > 120_000) clearInterval(poll);
+    loadConfig();
+  }, RESTART_POLL_MS);
+}
+
 function onAction(event) {
   const target = event.target.closest('[data-action]');
   if (!target) return;
+  if (longPress.fired) {
+    // Le « clic » qui suit un appui long ne compte pas.
+    longPress.fired = false;
+    return;
+  }
   switch (target.dataset.action) {
     case 'weather': openSheet({ type: 'weather' }); break;
     case 'line': openSheet({ type: 'line', index: Number(target.dataset.index) }); break;
@@ -575,7 +620,23 @@ function installInteractions() {
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeSheet();
+      closeAdmin();
+      updateNight();
+    }
+  });
+  installLongPress();
+  installAdmin({
+    onSaved: async () => {
+      await loadConfig();
+      await loadTransport();
+      updateNight();
+    },
+    onRestart: waitForRestart,
+    onRefresh: forceRefresh,
+  });
   const veil = $('.js-veil');
   veil.addEventListener('pointerdown', wake);
   veil.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
@@ -628,6 +689,7 @@ async function start() {
   await loadConfig();
   await Promise.all([loadWeather(), loadTransport()]);
   openFromUrl();
+  if (window.location.pathname.endsWith('/admin')) openAdmin();
   const transportMs = (state.config?.refresh?.transport_s || 30) * 1000;
   setInterval(loadTransport, transportMs);
   setInterval(loadWeather, WEATHER_POLL_MS);

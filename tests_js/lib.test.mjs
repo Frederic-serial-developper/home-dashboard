@@ -100,3 +100,18 @@ test('températures, heures, échappement, ambiance', () => {
   assert.equal(L.skyTheme('clear-day', true), 'clear');
   assert.equal(L.skyTheme('storm', true), 'storm');
 });
+
+test('admin : heures, durées', () => {
+  assert.equal(L.shiftTime('23:00', 'h', 1), '00:00');
+  assert.equal(L.shiftTime('00:30', 'h', -1), '23:30');
+  assert.equal(L.shiftTime('06:55', 'm', 1), '06:00');
+  assert.equal(L.shiftTime('06:00', 'm', -1), '06:55');
+  assert.equal(L.shiftTime('06:32', 'm', 1), '06:35');
+  assert.equal(L.durationText(42), '42 s');
+  assert.equal(L.durationText(12 * 60 + 5), '12 min');
+  assert.equal(L.durationText(3 * 3600 + 5 * 60), '3 h 05');
+  assert.equal(L.durationText(2 * 86400 + 4 * 3600), '2 j 4 h');
+  assert.equal(L.agoText('2026-12-09T07:38:00+01:00', NOW), 'à l\'instant');
+  assert.equal(L.agoText('2026-12-09T07:35:00+01:00', NOW), 'il y a 3 min');
+  assert.equal(L.agoText(null, NOW), '—');
+});

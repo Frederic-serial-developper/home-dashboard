@@ -133,6 +133,10 @@ class TransportService:
         for cache in list(self._departures.values()) + list(self._traffic.values()):
             cache.invalidate()
 
+    def reconfigure(self, config: Config) -> None:
+        """Remplace la configuration (réglages modifiés depuis l'admin)."""
+        self._config = config
+
     def health(self) -> Dict[str, Any]:
         """État de chaque source pour ``/api/health``."""
         tz = self._config.tz

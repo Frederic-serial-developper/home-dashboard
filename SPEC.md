@@ -427,6 +427,14 @@ Hors plage : `"active": false`, `"panels": []`, `"next_slot": { "name": "Soir", 
 Valeurs possibles de `status` : `on_time`, `delayed`, `cancelled`, `unknown`.
 Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 
+**`GET /api/admin`**, **`POST /api/admin/settings`**, **`POST /api/admin/restart`** — interface d'admin
+(appui long de 1,5 s sur l'heure, ou page `/admin`). Réglages modifiables : `night_mode.enabled`,
+`night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`.
+Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
+lignes concernées (en mode démo : en mémoire seulement). Les requêtes `POST` doivent être en
+`application/json`, ce qui empêche une autre page web de les envoyer. Le redémarrage relance
+`python3 -m quai` dans le même processus (`execve`), sous systemd comme à la main.
+
 **`GET /api/health`** — état du serveur et date du dernier succès de chaque source (pour le diagnostic).
 
 ### 5.5 Cache et appels réseau

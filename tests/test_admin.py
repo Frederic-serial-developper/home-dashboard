@@ -1,0 +1,205 @@
+"""Tests de quai.admin : validation des réglages, écriture de config.toml, routes /api/admin."""
+
+import json
+import tempfile
+import unittest
+from datetime import time
+from pathlib import Path
+
+from helpers import PROJECT, make_config, paris
+
+from quai.admin import (
+    AdminService,
+    SettingsError,
+    apply_settings,
+    set_toml_value,
+    settings_of,
+    source_labels,
+    write_settings,
+)
+from quai.config import load_config, tomllib
+from quai.demo import DEMO_API_KEY, make_demo_fetch
+from quai.server import QuaiApp
+from quai.stops import StopResolver
+from quai.transport import TransportService
+from quai.weather import WeatherService
+
+SAMPLE = """\
+[general]
+port = 8080
+show_seconds = true        # secondes en petit
+
+[night_mode]
+# Écran assombri pendant cette plage
+enabled = true
+start = "23:00"   # début
+end = "06:30"
+
+# ── Lignes ──
+[lines.U]
+color = "#B90845"
+
+[[slots]]
+name = "Matin"
+"""
+
+
+class ApplySettingsTest(unittest.TestCase):
+    def test_values(self):
+        values = settings_of(make_config())["values"]
+        self.assertEqual(values["night_mode.start"], "23:00")
+        self.assertTrue(values["traffic.only_delays"])
+        self.assertEqual(settings_of(make_config())["slots"], ["Matin", "Soir"])
+
+    def test_apply(self):
+        config, written = apply_settings(make_config(), {
+            "night_mode.start": "9:05", "general.show_seconds": False,
+            "traffic.only_delays": False, "preview.slot": "soir",
+        })
+        self.assertEqual(config.night_mode.start, time(9, 5))
+        self.assertFalse(config.general.show_seconds)
+        self.assertFalse(config.traffic.only_delays)
+        self.assertEqual(config.preview.slot, "Soir")
+        self.assertEqual(written["night_mode.start"], "09:05")
+        self.assertEqual(written["preview.slot"], "Soir")
+
+    def test_rejects(self):
+        base = make_config()
+        for changes in ({}, {"general.port": 80}, {"night_mode.enabled": "oui"},
+                        {"night_mode.start": "25:00"}, {"preview.slot": "Midi"},
+                        {"night_mode.start": "06:30", "night_mode.end": "06:30"}):
+            with self.assertRaises(SettingsError, msg=changes):
+                apply_settings(base, changes)
+
+
+class TomlWriteTest(unittest.TestCase):
+    def test_replace_keeps_comments(self):
+        text = set_toml_value(SAMPLE, "night_mode", "start", "22:15")
+        self.assertIn('start = "22:15"   # début\n', text)
+        text = set_toml_value(text, "general", "show_seconds", False)
+        self.assertIn("show_seconds = false        # secondes en petit\n", text)
+        self.assertEqual(len(text.splitlines()), len(SAMPLE.splitlines()))
+
+    def test_add_key_to_section(self):
+        text = set_toml_value(SAMPLE, "general", "hide_cursor", True)
+        lines = text.splitlines()
+        self.assertEqual(lines[lines.index("show_seconds = true        # secondes en petit") + 1], "hide_cursor = true")
+
+    def test_add_section_before_lines(self):
+        text = set_toml_value(SAMPLE, "preview", "slot", "Matin")
+        self.assertLess(text.index("[preview]"), text.index("# ── Lignes ──"))
+        self.assertIn('[preview]\nslot = "Matin"\n\n# ── Lignes ──', text)
+
+    def test_add_section_to_empty_file(self):
+        self.assertEqual(set_toml_value("", "traffic", "only_delays", False), "[traffic]\nonly_delays = false\n")
+
+    def test_string_escaping(self):
+        text = set_toml_value(SAMPLE, "preview", "slot", 'A "B"')
+        self.assertIn('slot = "A \\"B\\""', text)
+
+    @unittest.skipIf(tomllib is None, "tomllib indisponible (Python < 3.11)")
+    def test_written_file_reads_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text((PROJECT / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
+            write_settings(path, {"night_mode.start": "22:00", "night_mode.enabled": False,
+                                  "traffic.only_delays": False, "preview.slot": "Soir",
+                                  "general.show_seconds": False})
+            config = load_config(path)
+            self.assertEqual(config.night_mode.start, time(22, 0))
+            self.assertFalse(config.night_mode.enabled)
+            self.assertFalse(config.traffic.only_delays)
+            self.assertEqual(config.preview.slot, "Soir")
+            self.assertFalse(config.general.show_seconds)
+            self.assertEqual(len(config.slots), 2)
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["config.toml"])
+
+
+def build_app(config_path=None, restart=None):
+    now = paris(2026, 12, 9, 7, 38)
+    config = make_config(prim={"api_key": DEMO_API_KEY})
+    clock = lambda: now  # noqa: E731
+    fetch = make_demo_fetch(clock)
+    app = QuaiApp(
+        config=config,
+        weather=WeatherService(config, fetch, clock),
+        transport=TransportService(config, fetch, clock, StopResolver(None, fetch)),
+    )
+    app.admin = AdminService(config_path, app.reconfigure, restart)
+    return app
+
+
+def post(app, path, payload, content_type="application/json"):
+    status, _, body = app.handle("POST", path, json.dumps(payload).encode(), content_type)
+    return status, json.loads(body)
+
+
+class AdminRoutesTest(unittest.TestCase):
+    def test_get(self):
+        app = build_app()
+        app.transport.snapshot()
+        status, _, body = app.handle("GET", "/api/admin")
+        data = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["settings"]["values"]["night_mode.end"], "06:30")
+        self.assertIn("departures:43147", data["health"]["sources"])
+        self.assertEqual(data["labels"]["departures:43147"], "Départs La Verrière")
+        self.assertFalse(data["system"]["can_restart"])
+        self.assertNotIn("api_key", body.decode())
+
+    def test_update_applies_everywhere_in_memory(self):
+        app = build_app()
+        status, data = post(app, "/api/admin/settings", {"changes": {"general.show_seconds": False,
+                                                                     "preview.slot": "Soir"}})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["saved"])
+        self.assertFalse(app.config.general.show_seconds)
+        _, _, body = app.handle("GET", "/api/config")
+        self.assertEqual(json.loads(body)["preview_slot"], "Soir")
+        self.assertIs(app.transport._config, app.config)
+
+    def test_update_writes_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(SAMPLE, encoding="utf-8")
+            app = build_app(path)
+            status, data = post(app, "/api/admin/settings", {"changes": {"night_mode.enabled": False}})
+            self.assertEqual(status, 200)
+            self.assertTrue(data["saved"])
+            self.assertIn("enabled = false\n", path.read_text(encoding="utf-8"))
+
+    def test_invalid_update(self):
+        app = build_app()
+        status, data = post(app, "/api/admin/settings", {"changes": {"night_mode.start": "nope"}})
+        self.assertEqual(status, 400)
+        self.assertIn("Heure invalide", data["error"])
+        self.assertEqual(app.config.night_mode.start, time(23, 0))
+
+    def test_json_required(self):
+        app = build_app()
+        status, _ = post(app, "/api/admin/settings", {"changes": {"general.show_seconds": False}}, "text/plain")
+        self.assertEqual(status, 415)
+        self.assertTrue(app.config.general.show_seconds)
+
+    def test_restart(self):
+        calls = []
+        app = build_app(restart=lambda: calls.append(1))
+        self.assertEqual(post(app, "/api/admin/restart", {}), (200, {"ok": True}))
+        self.assertEqual(calls, [1])
+        self.assertEqual(post(build_app(), "/api/admin/restart", {})[0], 400)
+
+    def test_admin_page_and_unknown_route(self):
+        app = build_app()
+        status, headers, body = app.handle("GET", "/admin")
+        self.assertEqual(status, 200)
+        self.assertIn(b"js-admin", body)
+        self.assertEqual(app.handle("GET", "/api/admin/nope")[0], 404)
+
+    def test_labels(self):
+        labels = source_labels(make_config())
+        self.assertEqual(labels["traffic:C01736"], "Info trafic Ligne N")
+        self.assertEqual(labels["weather"], "Météo")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,16 +9,19 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
+import platform
+import socket
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable, Dict, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
+from .admin import AdminService, SettingsError, settings_of, source_labels
 from .config import Config
 from .transport import TransportService
 from .weather import WeatherService
@@ -51,6 +54,7 @@ class QuaiApp:
     transport: TransportService
     web_root: Path = WEB_ROOT
     demo: bool = False
+    admin: Optional[AdminService] = None
     started_at: float = field(default_factory=time.time)
 
     @property
@@ -60,10 +64,18 @@ class QuaiApp:
 
     # ───────────── Routes ─────────────
 
-    def handle(self, method: str, raw_path: str) -> Response:
+    def reconfigure(self, config: Config) -> None:
+        """Applique une configuration modifiée depuis l'admin, sans redémarrer."""
+        self.config = config
+        self.transport.reconfigure(config)
+        self.weather.reconfigure(config)
+
+    def handle(self, method: str, raw_path: str, body: bytes = b"", content_type: str = "") -> Response:
         """Point d'entrée unique, indépendant de ``http.server`` (facile à tester)."""
         parts = urlsplit(raw_path)
         path = parts.path
+        if path.startswith("/api/admin"):
+            return self._admin_route(method, path, body, content_type)
         if path.startswith("/api/"):
             # ``?slot=Soir`` : aperçu d'une plage hors de ses horaires.
             preview = (parse_qs(parts.query).get("slot") or [None])[0]
@@ -84,7 +96,57 @@ class QuaiApp:
                 return _json({"error": "erreur interne"}, HTTPStatus.INTERNAL_SERVER_ERROR)
         if method not in ("GET", "HEAD"):
             return _json({"error": "méthode non autorisée"}, HTTPStatus.METHOD_NOT_ALLOWED)
+        if path.rstrip("/") == "/admin":
+            # Même page que le tableau de bord ; l'interface ouvre l'admin d'elle-même.
+            return self.static("/index.html")
         return self.static(path)
+
+    # ───────────── Admin ─────────────
+
+    def _admin_route(self, method: str, path: str, body: bytes, content_type: str) -> Response:
+        if self.admin is None:
+            return _json({"error": "admin indisponible"}, HTTPStatus.NOT_FOUND)
+        if (method, path) == ("GET", "/api/admin"):
+            return _json(self.api_admin())
+        if method != "POST" or path not in ("/api/admin/settings", "/api/admin/restart"):
+            return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
+        # Exiger du JSON bloque les envois depuis une autre page web (pas de requête
+        # « simple » possible en application/json sans accord du serveur).
+        if not content_type.lower().startswith("application/json"):
+            return _json({"error": "JSON attendu"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+        try:
+            data = json.loads(body.decode("utf-8") or "{}")
+            if path == "/api/admin/restart":
+                log.info("Redémarrage demandé depuis l'admin")
+                return _json(self.admin.restart())
+            changes = data.get("changes") if isinstance(data, dict) else None
+            result = self.admin.update(self.config, changes or {})
+            log.info("Réglages modifiés depuis l'admin : %s", ", ".join(changes or {}))
+            return _json(result)
+        except (ValueError, UnicodeDecodeError) as exc:
+            message = str(exc) if isinstance(exc, SettingsError) else "Requête invalide"
+            return _json({"error": message}, HTTPStatus.BAD_REQUEST)
+        except Exception:  # noqa: BLE001
+            log.exception("Erreur sur %s %s", method, path)
+            return _json({"error": "erreur interne"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def api_admin(self) -> Dict[str, Any]:
+        """Réglages, état des sources et informations système pour l'admin."""
+        c = self.config
+        assert self.admin is not None
+        return {
+            "settings": settings_of(c),
+            "health": self.api_health(),
+            "labels": source_labels(c),
+            "system": {
+                "hostname": socket.gethostname().removesuffix(".local"),
+                "host": c.general.host,
+                "port": c.general.port,
+                "python": platform.python_version(),
+                "config_file": str(self.admin.config_path) if self.admin.config_path else None,
+                "can_restart": self.admin.on_restart is not None,
+            },
+        }
 
     def api_config(self) -> Dict[str, Any]:
         """Réglages utiles à l'interface (jamais la clé API)."""
@@ -163,8 +225,9 @@ def make_handler(app: QuaiApp) -> type:
         server_version = f"quai/{__version__}"
         protocol_version = "HTTP/1.1"
 
-        def _respond(self, method: str) -> None:
-            status, headers, body = app.handle(method, self.path)
+        def _respond(self, method: str, request_body: bytes = b"") -> None:
+            content_type = self.headers.get("Content-Type") or ""
+            status, headers, body = app.handle(method, self.path, request_body, content_type)
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)
@@ -181,9 +244,8 @@ def make_handler(app: QuaiApp) -> type:
 
         def do_POST(self) -> None:  # noqa: N802
             length = int(self.headers.get("Content-Length") or 0)
-            if length:
-                self.rfile.read(min(length, 65536))
-            self._respond("POST")
+            request_body = self.rfile.read(min(length, 65536)) if length else b""
+            self._respond("POST", request_body)
 
         def log_message(self, fmt: str, *args: Any) -> None:
             log.debug("%s - %s", self.address_string(), fmt % args)

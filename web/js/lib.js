@@ -212,3 +212,38 @@ const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'
 export function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
 }
+
+// ───────────────────────────── Admin ─────────────────────────────
+
+/**
+ * Avance une heure « HH:MM » d'un pas, en faisant le tour du cadran.
+ * @param {string} hm ex. "23:00"
+ * @param {'h'|'m'} part heures (pas de 1 h) ou minutes (pas de 5 min, calées sur 5)
+ * @param {number} delta +1 ou -1
+ */
+export function shiftTime(hm, part, delta) {
+  const minutes = timeToMinutes(hm) || 0; // NaN (heure illisible) → minuit
+  let h = Math.floor(minutes / 60);
+  let m = minutes % 60;
+  if (part === 'h') h = (h + delta + 24) % 24;
+  else m = ((Math.round(m / 5) * 5 + delta * 5) % 60 + 60) % 60;
+  return `${pad2(h)}:${pad2(m)}`;
+}
+
+/** Durée lisible : « 45 s », « 12 min », « 3 h 05 », « 2 j 4 h ». */
+export function durationText(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  if (s < 60) return `${s} s`;
+  const min = Math.floor(s / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ${pad2(min % 60)}`;
+  return `${Math.floor(h / 24)} j ${h % 24} h`;
+}
+
+/** « à l'instant », « il y a 3 min », « il y a 2 h 10 » ; tiret si jamais. */
+export function agoText(iso, nowMs) {
+  if (!iso) return '—';
+  const seconds = (nowMs - Date.parse(iso)) / 1000;
+  return seconds < 30 ? 'à l\'instant' : `il y a ${durationText(seconds)}`;
+}

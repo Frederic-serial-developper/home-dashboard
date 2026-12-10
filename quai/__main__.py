@@ -16,13 +16,17 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import logging
+import os
 import signal
 import sys
+import threading
+import time
 from datetime import datetime
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from . import __version__
+from .admin import AdminService
 from .config import Config, ConfigError, load_config
 from .demo import DEMO_API_KEY, make_demo_fetch
 from .http_client import HttpError, fetch_json, mask_secret
@@ -60,7 +64,7 @@ def _config_path(arg: Optional[Path]) -> Path:
     return local if local.is_file() else PROJECT_DIR / "config.toml"
 
 
-def _load(args: argparse.Namespace) -> Config:
+def _load(args: argparse.Namespace) -> Tuple[Config, Path]:
     path = _config_path(args.config)
     if args.demo and not path.is_file():
         # Le mode démo doit marcher juste après le téléchargement, sans configuration.
@@ -73,7 +77,7 @@ def _load(args: argparse.Namespace) -> Config:
     prim = config.prim
     if args.demo:
         prim = dataclasses.replace(prim, api_key=DEMO_API_KEY)
-    return dataclasses.replace(config, general=general, prim=prim)
+    return dataclasses.replace(config, general=general, prim=prim), path
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -88,7 +92,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _find(args.find)
 
     try:
-        config = _load(args)
+        config, config_path = _load(args)
     except ConfigError as exc:
         print(f"Erreur de configuration : {exc}", file=sys.stderr)
         return 2
@@ -122,6 +126,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"Impossible d'écouter sur {config.general.host}:{config.general.port} : {exc}", file=sys.stderr)
         return 1
 
+    restart = threading.Event()
+
+    def request_restart() -> None:
+        # La réponse HTTP part d'abord ; le serveur s'arrête une demi-seconde plus tard.
+        def stop() -> None:
+            time.sleep(0.5)
+            restart.set()
+            server.shutdown()
+        threading.Thread(target=stop, daemon=True).start()
+
+    # En démo, les réglages ne sont appliqués qu'en mémoire (config.toml n'est pas modifié).
+    app.admin = AdminService(None if args.demo else config_path, app.reconfigure, request_restart)
+
     # systemd arrête le service par SIGTERM : on sort proprement.
     signal.signal(signal.SIGTERM, _stop_on_signal)
     log.info("Quai %s%s sur http://%s:%d — clé PRIM : %s",
@@ -135,7 +152,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         log.info("Arrêt demandé")
     finally:
         server.server_close()
+    if restart.is_set():
+        _restart_process(argv)
     return 0
+
+
+def _restart_process(argv: Optional[List[str]]) -> None:
+    """Relance ``python3 -m quai`` avec les mêmes options, dans le même processus."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    log.info("Redémarrage…")
+    logging.shutdown()
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(PROJECT_DIR), env.get("PYTHONPATH", "")]))
+    os.execve(sys.executable, [sys.executable, "-m", "quai", *args], env)
 
 
 def _stop_on_signal(signum: int, frame: object) -> None:

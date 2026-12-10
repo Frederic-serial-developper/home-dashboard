@@ -218,6 +218,10 @@ class WeatherService:
         })
         return data
 
+    def reconfigure(self, config: Config) -> None:
+        """Remplace la configuration (réglages modifiés depuis l'admin)."""
+        self._config = config
+
     def health(self) -> Dict[str, Any]:
         """État de la source pour ``/api/health``."""
         return _health(self._cache, self._config)

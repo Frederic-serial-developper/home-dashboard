@@ -65,12 +65,30 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
 | Toucher la météo | Ouvre le détail météo |
 | Toucher une carte de ligne | Ouvre le détail de la ligne |
 | Toucher l'horloge | Assombrit / rallume l'écran (mode nuit manuel) |
+| **Appui long (1,5 s) sur l'horloge** | Ouvre l'**admin** (voir ci-dessous) |
 | Toucher le fond grisé ou × | Ferme le panneau |
 | Glisser le panneau vers le bas | Ferme le panneau |
 | Toucher « ● À jour » | Force le rafraîchissement immédiat |
 
 Un panneau ouvert se referme seul après 30 secondes. Pas de zoom, pas de sélection de texte,
 pas de menu contextuel ; le pointeur de souris est masqué.
+
+### Admin
+Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisable au doigt
+(également à l'adresse `/admin`, par exemple depuis un téléphone si `host = "0.0.0.0"`) :
+
+- **Réglages** : mode nuit (activé, début, fin), secondes affichées, filtre info trafic
+  (retards et suppressions seulement), plage du bouton « Voir ». Chaque changement s'applique
+  tout de suite et est **enregistré dans `config.toml`** (commentaires conservés). En mode démo,
+  les changements restent en mémoire.
+- **État** : état de chaque source (météo, départs, info trafic) avec la dernière erreur,
+  version, durée de fonctionnement, clé PRIM présente ou non, adresse.
+- **Maintenance** : rafraîchir les données, recharger l'écran, redémarrer le service
+  (deuxième toucher pour confirmer ; l'écran se recharge tout seul).
+
+L'admin n'est pas protégée par un code : quiconque touche l'écran, ou ouvre `/admin` depuis le
+réseau local quand `host = "0.0.0.0"`, peut changer ces réglages. Elle se referme seule après
+3 minutes sans toucher.
 
 ### Mode nuit
 De 23:00 à 06:30 (réglable), l'écran descend à environ 30 % de luminosité avec une teinte plus chaude.
@@ -379,6 +397,7 @@ quai/            serveur Python (bibliothèque standard uniquement)
   http_client.py   client HTTP minimal
   demo.py          fausses réponses d'API pour le mode démo
   server.py        serveur HTTP et routes /api/*
+  admin.py         réglages de l'admin et écriture ciblée de config.toml
 web/             interface (HTML, CSS, JavaScript sans framework ni compilation)
 tests/           tests Python et réponses d'API enregistrées (fixtures/)
 tests_js/        tests des fonctions pures de web/js/lib.js
@@ -394,6 +413,9 @@ tools/           captures d'écran automatiques
 | `GET /api/transport` | Plage active, cartes et départs (ou prochaine plage) ; `?slot=Soir` : affiche cette plage à la place de la plage normale (aperçu, changement de direction) |
 | `GET /api/health` | État du serveur et dernier succès de chaque source |
 | `POST /api/refresh` | Force le rafraîchissement de toutes les sources |
+| `GET /api/admin` | Réglages modifiables, état des sources, informations système |
+| `POST /api/admin/settings` | `{"changes": {"night_mode.start": "22:30", …}}` : applique et enregistre (JSON obligatoire) |
+| `POST /api/admin/restart` | Redémarre le serveur (même processus, mêmes options) |
 
 ### Licences
 La police [Inter](https://rsms.me/inter/) est distribuée sous licence SIL Open Font License 1.1
