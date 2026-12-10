@@ -2,7 +2,9 @@
 
 L'API « Prochains passages » demande un identifiant numérique, pas un nom.
 On le cherche dans le référentiel ouvert « Zones d'arrêt » d'IDFM (sans clé),
-puis on le garde dans ``.cache/stops.json`` : la recherche n'a lieu qu'une fois.
+puis on le garde dans ``.cache/stops.json`` : la recherche n'est refaite qu'au
+bout de :data:`StopResolver.CACHE_TTL_S` (30 jours), et l'ancien identifiant
+reste utilisé si elle échoue.
 """
 
 from __future__ import annotations
@@ -98,11 +100,15 @@ def score(query: str, area: StopArea) -> int:
 class StopResolver:
     """Donne l'identifiant de zone d'arrêt d'une gare, avec cache sur disque.
 
-    :param cache_path: fichier JSON ``{nom normalisé: identifiant}``.
+    :param cache_path: fichier JSON ``{nom normalisé: {"id": …, "resolved_at": epoch}}``
+        (l'ancien format ``{nom normalisé: identifiant}`` est relu, comme expiré).
     """
 
     #: Après un échec réseau, on attend avant de réessayer (ne pas saturer le référentiel).
     RETRY_S = 60.0
+    #: Une gare trouvée automatiquement est recherchée de nouveau au bout de 30 jours
+    #: (référentiel corrigé, ou gare mal identifiée la première fois).
+    CACHE_TTL_S = 30 * 86400.0
 
     def __init__(self, cache_path: Optional[Path], fetch: FetchJson,
                  clock: Callable[[], float] = time.time) -> None:
@@ -110,18 +116,26 @@ class StopResolver:
         self._fetch = fetch
         self._clock = clock
         self._lock = threading.Lock()
-        self._known: Dict[str, str] = self._read()
+        #: Nom normalisé → (identifiant, instant de la recherche).
+        self._known: Dict[str, Tuple[str, float]] = self._read()
         self._failures: Dict[str, Tuple[float, Exception]] = {}
 
-    def _read(self) -> Dict[str, str]:
+    def _read(self) -> Dict[str, Tuple[str, float]]:
         if not self._path or not self._path.is_file():
             return {}
         try:
             data = json.loads(self._path.read_text(encoding="utf-8"))
-            return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
         except (OSError, ValueError):
             log.warning("Cache des gares illisible, il sera recréé : %s", self._path)
             return {}
+        known: Dict[str, Tuple[str, float]] = {}
+        for key, entry in (data.items() if isinstance(data, dict) else ()):
+            if isinstance(entry, dict) and entry.get("id"):
+                at = entry.get("resolved_at")
+                known[str(key)] = (str(entry["id"]), float(at) if isinstance(at, (int, float)) else 0.0)
+            elif isinstance(entry, (str, int)) and str(entry):
+                known[str(key)] = (str(entry), 0.0)  # ancien format, sans date : à revérifier
+        return known
 
     def _write(self) -> None:
         if not self._path:
@@ -129,7 +143,8 @@ class StopResolver:
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             tmp = self._path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._known, ensure_ascii=False, indent=2), encoding="utf-8")
+            data = {k: {"id": v[0], "resolved_at": v[1]} for k, v in self._known.items()}
+            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             tmp.replace(self._path)
         except OSError as exc:
             log.warning("Impossible d'écrire %s : %s", self._path, exc)
@@ -144,23 +159,34 @@ class StopResolver:
             return configured_id
         key = normalize(station)
         with self._lock:
-            if key in self._known:
-                return self._known[key]
+            now = self._clock()
+            known = self._known.get(key)
+            if known and now - known[1] < self.CACHE_TTL_S:
+                return known[0]
             failure = self._failures.get(key)
-            if failure and self._clock() - failure[0] < self.RETRY_S:
+            if failure and now - failure[0] < self.RETRY_S:
+                if known:
+                    return known[0]
                 raise failure[1]
             try:
                 areas = search_stop_areas(station, self._fetch)
-            except (HttpError, ValueError) as exc:
-                self._failures[key] = (self._clock(), exc)
+                if not areas or score(station, areas[0]) == 0:
+                    raise StopNotFound(f"Gare introuvable : « {station} »")
+            except (HttpError, ValueError, StopNotFound) as exc:
+                self._failures[key] = (now, exc)
+                if known:
+                    # Recherche périodique impossible : l'identifiant connu reste valable.
+                    log.warning("Gare « %s » : nouvelle recherche impossible (%s), identifiant %s conservé",
+                                station, exc, known[0])
+                    return known[0]
                 raise
-            if not areas or score(station, areas[0]) == 0:
-                error = StopNotFound(f"Gare introuvable : « {station} »")
-                self._failures[key] = (self._clock(), error)
-                raise error
             best = areas[0]
-            log.info("Gare « %s » → zone d'arrêt %s (%s, %s)", station, best.id, best.name, best.town)
-            self._known[key] = best.id
+            if known and known[0] != best.id:
+                log.warning("Gare « %s » : zone d'arrêt %s remplacée par %s (%s, %s)",
+                            station, known[0], best.id, best.name, best.town)
+            else:
+                log.info("Gare « %s » → zone d'arrêt %s (%s, %s)", station, best.id, best.name, best.town)
+            self._known[key] = (best.id, now)
             self._failures.pop(key, None)
             self._write()
             return best.id

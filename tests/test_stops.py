@@ -41,7 +41,7 @@ class ResolverTest(unittest.TestCase):
             path = Path(tmp) / ".cache" / "stops.json"
             fetch = FakeFetch({"zones-d-arrets": load_fixture("zones_d_arrets.json")})
             self.assertEqual(StopResolver(path, fetch).resolve("Paris Montparnasse"), "43238")
-            self.assertEqual(json.loads(path.read_text())["paris montparnasse"], "43238")
+            self.assertEqual(json.loads(path.read_text())["paris montparnasse"]["id"], "43238")
             # Un nouveau démarrage relit le fichier, sans appel réseau.
             fresh = FakeFetch()
             self.assertEqual(StopResolver(path, fresh).resolve("Paris Montparnasse"), "43238")
@@ -64,6 +64,51 @@ class ResolverTest(unittest.TestCase):
         fetch.routes["zones-d-arrets"] = {"results": [
             {"zdaid": "470549", "zdaname": "La Défense", "zdatown": "Puteaux", "zdatype": "railStation"}]}
         self.assertEqual(resolver.resolve("La Défense"), "470549")
+
+    def test_lookup_refreshed_after_ttl(self):
+        # Avant : une gare mal identifiée restait fausse pour toujours.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stops.json"
+            clock = FakeClock()
+            fetch = FakeFetch({"zones-d-arrets": {"results": [
+                {"zdaid": "1", "zdaname": "La Défense", "zdatown": "Puteaux", "zdatype": "railStation"}]}})
+            self.assertEqual(StopResolver(path, fetch, clock=clock).resolve("La Défense"), "1")
+            clock.advance(StopResolver.CACHE_TTL_S - 1)
+            resolver = StopResolver(path, fetch, clock=clock)
+            self.assertEqual(resolver.resolve("La Défense"), "1")
+            self.assertEqual(len(fetch.calls), 1, "pas de nouvelle recherche avant 30 jours")
+            clock.advance(2)
+            fetch.routes["zones-d-arrets"] = {"results": [
+                {"zdaid": "470549", "zdaname": "La Défense", "zdatown": "Puteaux", "zdatype": "railStation"}]}
+            self.assertEqual(resolver.resolve("La Défense"), "470549")
+            self.assertEqual(json.loads(path.read_text())["la defense"],
+                             {"id": "470549", "resolved_at": clock.value})
+
+    def test_known_id_kept_when_refresh_fails(self):
+        clock = FakeClock()
+        fetch = FakeFetch({"zones-d-arrets": {"results": [
+            {"zdaid": "470549", "zdaname": "La Défense", "zdatown": "Puteaux", "zdatype": "railStation"}]}})
+        resolver = StopResolver(None, fetch, clock=clock)
+        resolver.resolve("La Défense")
+        clock.advance(StopResolver.CACHE_TTL_S + 1)
+        for failure in (HttpError("Connexion impossible"), {"results": []}, {"pas": "attendu"}):
+            fetch.routes["zones-d-arrets"] = failure
+            self.assertEqual(resolver.resolve("La Défense"), "470549")
+            self.assertEqual(resolver.resolve("La Défense"), "470549")  # pas de nouvel appel avant 60 s
+            clock.advance(61)
+        self.assertEqual(len(fetch.calls), 4)
+
+    def test_old_cache_format_still_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stops.json"
+            path.write_text(json.dumps({"paris montparnasse": "43238"}))
+            offline = FakeFetch({"zones-d-arrets": HttpError("Connexion impossible")})
+            # Ancien fichier sans date : revérifié, mais l'identifiant sert si le réseau manque.
+            self.assertEqual(StopResolver(path, offline).resolve("Paris Montparnasse"), "43238")
+            fetch = FakeFetch({"zones-d-arrets": load_fixture("zones_d_arrets.json")})
+            self.assertEqual(StopResolver(path, fetch).resolve("Paris Montparnasse"), "43238")
+            self.assertEqual(len(fetch.calls), 1)
+            self.assertIn("resolved_at", json.loads(path.read_text())["paris montparnasse"])
 
     def test_corrupt_cache_file(self):
         with tempfile.TemporaryDirectory() as tmp:

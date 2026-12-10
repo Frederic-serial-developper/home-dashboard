@@ -463,7 +463,7 @@ Une seule opération à la fois. Une mise à jour qui touche `deploy/` est noté
 | Météo | 10 min | 10 s | Dernière valeur + `stale: true` |
 | Départs | 30 s | 8 s | Dernière valeur + `stale: true` |
 | Info trafic | 2 min | 8 s | Dernière valeur |
-| Identifiant de gare | Permanent (fichier `.cache/stops.json`) | 15 s | Message d'erreur sur la carte |
+| Identifiant de gare | 30 jours (fichier `.cache/stops.json`) | 15 s | Message d'erreur sur la carte (ou identifiant connu conservé) |
 
 - Un verrou empêche que plusieurs requêtes simultanées déclenchent plusieurs appels identiques.
 - Consommation estimée de l'API PRIM : 2 gares × 2 appels/min × 8 h de plages = ~2 000 appels/jour, très en dessous du quota gratuit.
@@ -473,7 +473,7 @@ Une seule opération à la fois. Une mise à jour qui touche `deploy/` est noté
 L'API PRIM demande l'identifiant numérique de la zone d'arrêt (ZdAId), pas le nom.
 
 - Si `stop_area_id` est renseigné dans la configuration, il est utilisé tel quel.
-- Sinon, au démarrage, le serveur le recherche à partir du nom de la gare dans le référentiel ouvert « Zones d'arrêt » d'IDFM (type gare ferroviaire), puis l'enregistre dans `.cache/stops.json`.
+- Sinon, au démarrage, le serveur le recherche à partir du nom de la gare dans le référentiel ouvert « Zones d'arrêt » d'IDFM (type gare ferroviaire), puis l'enregistre dans `.cache/stops.json`. La recherche est refaite au bout de 30 jours ; si elle échoue, l'identifiant connu reste utilisé.
 - Commande d'aide : `python3 -m quai --find "La Verrière"` affiche les gares correspondantes et leur identifiant à recopier.
 - Commande de vérification : `python3 -m quai --check` interroge chaque gare configurée et affiche les lignes et destinations reçues, pour ajuster les filtres.
 
