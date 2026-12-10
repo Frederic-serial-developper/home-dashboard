@@ -93,6 +93,9 @@ Règles :
 - Si deux plages se chevauchent, la première de la liste l'emporte.
 - **Hors plage, le serveur n'interroge pas l'API transports** (économie du quota).
 - Hors plage, un petit rappel discret indique la prochaine plage : « Trains à partir de 17:00 ».
+  Un toucher sur ce rappel (bouton « Voir ») affiche pendant **30 s** la disposition « Trajet » de la plage
+  choisie par `[preview] slot` (ex. `"Matin"` pour la direction Paris ; vide = la prochaine plage),
+  avec un bouton « Retour · 24 s » pour revenir plus tôt (`GET /api/transport?slot=<nom>`, champ `slot.preview`).
 - Un mode « forcer une plage » (option en ligne de commande) permet de tester l'affichage à toute heure.
 
 #### 3.3.2 Contenu d'une carte de ligne
@@ -128,6 +131,13 @@ Une carte par ligne, empilées verticalement.
 **Détail (au toucher de la carte)**
 
 - Panneau avec jusqu'à **8 départs** et le texte complet des messages d'info trafic en cours.
+
+**Changement de direction**
+
+- Petit bouton « ⇄ Direction » en bas de la colonne de gauche (masqué s'il n'y a qu'une plage).
+- Il affiche pendant **30 s** la plage suivante dans l'ordre du fichier (Matin → Soir → Matin…), avec le
+  bouton « Retour · 24 s » ; revenir sur la plage normale met fin à l'aperçu.
+- Côté API : `GET /api/transport?slot=<nom>` remplace la plage active (`slot.preview = true`) ; `/api/config` liste les plages (`slots`).
 
 **Sources** :
 - Prochains passages : API PRIM d'Île-de-France Mobilités « Prochains passages — requête unitaire » (`stop-monitoring`), interrogée par zone d'arrêt (`STIF:StopArea:SP:<ZdAId>:`), comme l'exige IDFM pour les données SNCF depuis le 13/03/2025.

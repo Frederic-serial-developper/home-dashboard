@@ -91,10 +91,20 @@ class TransportService:
 
     # ───────────── Réponse principale ─────────────
 
-    def snapshot(self) -> Dict[str, Any]:
-        """Données pour ``GET /api/transport``."""
+    def snapshot(self, preview: Optional[str] = None) -> Dict[str, Any]:
+        """Données pour ``GET /api/transport``.
+
+        :param preview: nom d'une plage à afficher à la place de la plage
+            active, ou hors plage (aperçu ou changement de direction demandé
+            depuis l'écran, ``?slot=Soir``). Un nom inconnu est ignoré.
+        """
         now = self._now()
         active = find_active_slot(self._config.slots, now, self._forced)
+        is_preview = False
+        if preview:
+            wanted = find_active_slot(self._config.slots, now, preview)
+            if wanted is not None and (active is None or wanted.slot.name != active.slot.name):
+                active, is_preview = wanted, True
         if active is None:
             upcoming = find_next_slot(self._config.slots, now)
             return {
@@ -112,7 +122,8 @@ class TransportService:
             "updated_at": now.isoformat(),
             "active": True,
             "slot": {"name": active.slot.name, "ends_at": active.ends_at.strftime("%H:%M"),
-                     "ends_at_iso": active.ends_at.isoformat(), "forced": active.forced},
+                     "ends_at_iso": active.ends_at.isoformat(), "forced": active.forced and not is_preview,
+                     "preview": is_preview},
             "next_slot": None,
             "panels": [self._panel(panel, now) for panel in active.slot.panels],
         }

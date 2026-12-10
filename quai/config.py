@@ -104,6 +104,14 @@ class TrafficConfig:
 
 
 @dataclass(frozen=True)
+class PreviewConfig:
+    """Aperçu des trains hors plage (bouton « Voir » de la disposition Ambiance)."""
+
+    #: Plage montrée par l'aperçu ; vide = la prochaine plage.
+    slot: str = ""
+
+
+@dataclass(frozen=True)
 class LineConfig:
     """Une ligne de transport, réutilisable dans plusieurs plages."""
 
@@ -152,6 +160,7 @@ class Config:
     lines: Mapping[str, LineConfig] = field(default_factory=dict)
     slots: Tuple[SlotConfig, ...] = ()
     traffic: TrafficConfig = field(default_factory=TrafficConfig)
+    preview: PreviewConfig = field(default_factory=PreviewConfig)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -187,7 +196,7 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
     """Construit une :class:`Config` à partir du contenu TOML déjà décodé."""
     env = os.environ if environ is None else environ
     root = _Table(data, "")
-    root.only(["general", "prim", "weather", "night_mode", "refresh", "traffic", "lines", "slots"])
+    root.only(["general", "prim", "weather", "night_mode", "refresh", "traffic", "preview", "lines", "slots"])
 
     general = _parse_general(root.table("general"))
     prim = _parse_prim(root.table("prim"), env)
@@ -197,7 +206,8 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
     traffic = _parse_traffic(root.table("traffic"))
     lines = _parse_lines(root.table("lines"))
     slots = _parse_slots(root.list_of_tables("slots"), lines)
-    return Config(general, prim, weather, night, refresh, lines, slots, traffic)
+    preview = _parse_preview(root.table("preview"), slots)
+    return Config(general, prim, weather, night, refresh, lines, slots, traffic, preview)
 
 
 # ─────────────────────────── Sections ───────────────────────────
@@ -268,6 +278,18 @@ def _parse_refresh(t: "_Table") -> RefreshConfig:
 def _parse_traffic(t: "_Table") -> TrafficConfig:
     t.only(["only_delays"])
     return TrafficConfig(only_delays=t.boolean("only_delays", TrafficConfig().only_delays))
+
+
+def _parse_preview(t: "_Table", slots: Tuple[SlotConfig, ...]) -> PreviewConfig:
+    t.only(["slot"])
+    name = t.string("slot", "").strip()
+    if not name:
+        return PreviewConfig()
+    for slot in slots:
+        if slot.name.lower() == name.lower():
+            return PreviewConfig(slot=slot.name)
+    known = ", ".join(s.name for s in slots) or "aucune"
+    raise ConfigError(f"{t.where('slot')} : plage inconnue « {name} » (plages définies : {known})")
 
 
 def _parse_lines(t: "_Table") -> Dict[str, LineConfig]:

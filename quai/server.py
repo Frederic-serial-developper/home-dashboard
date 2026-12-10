@@ -16,7 +16,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, Tuple
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import __version__
 from .config import Config
@@ -62,12 +62,15 @@ class QuaiApp:
 
     def handle(self, method: str, raw_path: str) -> Response:
         """Point d'entrée unique, indépendant de ``http.server`` (facile à tester)."""
-        path = urlsplit(raw_path).path
+        parts = urlsplit(raw_path)
+        path = parts.path
         if path.startswith("/api/"):
+            # ``?slot=Soir`` : aperçu d'une plage hors de ses horaires.
+            preview = (parse_qs(parts.query).get("slot") or [None])[0]
             routes: Dict[Tuple[str, str], Callable[[], Any]] = {
                 ("GET", "/api/config"): self.api_config,
                 ("GET", "/api/weather"): self.weather.snapshot,
-                ("GET", "/api/transport"): self.transport.snapshot,
+                ("GET", "/api/transport"): lambda: self.transport.snapshot(preview),
                 ("GET", "/api/health"): self.api_health,
                 ("POST", "/api/refresh"): self.api_refresh,
             }
@@ -100,6 +103,8 @@ class QuaiApp:
                 "end": c.night_mode.end.strftime("%H:%M"),
             },
             "refresh": {"transport_s": c.refresh.transport_s, "weather_s": c.refresh.weather_s},
+            "preview_slot": c.preview.slot,
+            "slots": [slot.name for slot in c.slots],
         }
 
     def api_health(self) -> Dict[str, Any]:

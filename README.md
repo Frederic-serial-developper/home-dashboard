@@ -4,8 +4,9 @@ Tableau de bord tactile pour Raspberry Pi 5 et écran 7 pouces : **l'heure**, **
 et **les prochains trains des lignes Transilien U et N**, aux heures des trajets domicile ↔ travail.
 
 L'application tourne en permanence, redémarre seule et se lit à 2–3 mètres.
-Elle ne demande **aucune installation de paquet Python** : Python 3.11 (fourni avec
-Raspberry Pi OS) suffit.
+Elle ne demande **aucune installation de paquet Python** : Python 3.11 ou plus (fourni avec
+Raspberry Pi OS Bookworm) suffit. Sur un ordinateur de développement, voir
+[Installer Python 3.12](#installer-python-312).
 
 ---
 
@@ -28,7 +29,7 @@ Raspberry Pi OS) suffit.
 | Disposition | Quand | Contenu |
 |-------------|-------|---------|
 | **Trajet** | Pendant une plage horaire (par défaut 06:00–10:00 et 17:00–21:00) | Heure, météo et 6 prochaines heures à gauche ; une carte de départs par ligne à droite |
-| **Ambiance** | Le reste du temps | Grande horloge centrée, météo actuelle et prévisions sur 5 jours, rappel discret « Trains à partir de 17:00 » |
+| **Ambiance** | Le reste du temps | Grande horloge centrée, météo actuelle et prévisions sur 5 jours, rappel discret « Trains à partir de 17:00 » ; un toucher sur **Voir** affiche pendant 30 s les trains de la plage choisie dans `[preview]` (par défaut, la prochaine) |
 
 Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou de fin de plage.
 
@@ -53,6 +54,8 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
 - **Temps de marche jusqu'à la gare** (facultatif) : les trains qu'on ne peut plus attraper sont grisés
   et la carte indique « Partir dans X min ».
 - **Au toucher** : détail avec jusqu'à 8 départs et le texte complet des messages d'info trafic.
+- **Bouton ⇄ Direction** : affiche pendant 30 s la plage suivante (ex. « Soir » pendant « Matin »), donc
+  l'autre sens ; « Retour » ou un second toucher revient à l'affichage normal.
 - Départs rafraîchis toutes les 30 s, info trafic toutes les 2 min, **uniquement pendant les plages horaires**
   (en dehors, aucun appel n'est fait).
 
@@ -184,6 +187,7 @@ nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
 | `[weather]` | Nom affiché et coordonnées du lieu |
 | `[night_mode]` | Plage du mode nuit |
 | `[refresh]` | Fréquences de rafraîchissement (facultatif) |
+| `[preview]` | `slot = "Matin"` : plage affichée par le bouton « Voir » hors plage (vide = la prochaine) |
 | `[traffic]` | `only_delays = true` (par défaut) : n'affiche que les messages de retard ou de suppression |
 | `[lines.X]` | Une ligne : libellé, identifiant IDFM (`C01741` pour U, `C01736` pour N), couleur |
 | `[[slots]]` | Une plage horaire et ses cartes `[[slots.panels]]` |
@@ -311,22 +315,52 @@ ou utilisez un autre port (`--port 8081`).
 
 ## 7. Développement et tests
 
+### Installer Python 3.12
+Quai a besoin de **Python 3.11 ou plus** (pour lire `config.toml` avec `tomllib`). Sur un Mac,
+le `python3` fourni par Apple est en 3.9 et donne l'erreur
+*« Python 3.11 ou plus est nécessaire pour lire config.toml »*. Vérifier la version :
+```bash
+python3 --version
+```
+
+**macOS** (avec [Homebrew](https://brew.sh)) :
+```bash
+brew install python@3.12
+python3.12 --version          # Python 3.12.x
+```
+Pour que `python3` désigne aussi la 3.12, ajouter à `~/.zshrc` puis ouvrir un nouveau terminal :
+```bash
+export PATH="$(brew --prefix python@3.12)/libexec/bin:$PATH"
+```
+
+**Linux (Debian, Ubuntu, Raspberry Pi OS)** : Bookworm et Ubuntu 24.04 fournissent déjà
+Python 3.11 ou 3.12 (`sudo apt install python3`). Sur une version plus ancienne, passer à une
+version récente du système plutôt que d'installer Python à la main.
+
+**Windows** : installer Python 3.12 depuis [python.org](https://www.python.org/downloads/)
+(cocher *Add python.exe to PATH*), puis utiliser `py -3.12` à la place de `python3.12`.
+
+Les commandes ci-dessous utilisent `python3.12` ; `python3` convient aussi s'il est en 3.11 ou plus.
+
 ### Essayer sur un ordinateur
 ```bash
-python3 -m quai --demo        # puis ouvrir http://localhost:8080
+python3.12 -m quai --demo     # puis ouvrir http://localhost:8080
 ```
 Le mode démo fonctionne sans clé ni réseau : il fabrique des réponses au format réel des API.
 Pour simuler l'écran, réglez la fenêtre du navigateur sur 800 × 480 ou 1280 × 720.
 
 ### Tests
 ```bash
-python3 -m unittest discover -s tests -v     # tests Python (bibliothèque standard)
+python3.12 -m unittest discover -s tests -v  # tests Python (bibliothèque standard)
 node --test 'tests_js/*.test.mjs'            # tests JavaScript (Node 20+, poste de développement)
 ```
+Avec un Python plus ancien que 3.11, deux tests de lecture de `config.toml` sont ignorés
+(*skipped*) et le serveur ne démarre pas : vérifier `python3.12 --version`.
 
 ### Captures d'écran automatiques
 ```bash
 node tools/screenshots.mjs                    # résultat dans screenshots/
+node tools/screenshots.mjs --python python3.12  # si python3 est plus ancien que 3.11
 node tools/screenshots.mjs --browser "/chemin/vers/chromium"
 ```
 Les deux dispositions et les deux panneaux de détail, en 800 × 480 et 1280 × 720.
@@ -357,7 +391,7 @@ tools/           captures d'écran automatiques
 |-------|---------|
 | `GET /api/config` | Réglages utiles à l'interface (jamais la clé) |
 | `GET /api/weather` | Météo actuelle, heures et jours à venir |
-| `GET /api/transport` | Plage active, cartes et départs (ou prochaine plage) |
+| `GET /api/transport` | Plage active, cartes et départs (ou prochaine plage) ; `?slot=Soir` : affiche cette plage à la place de la plage normale (aperçu, changement de direction) |
 | `GET /api/health` | État du serveur et dernier succès de chaque source |
 | `POST /api/refresh` | Force le rafraîchissement de toutes les sources |
 

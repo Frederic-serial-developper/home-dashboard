@@ -391,7 +391,65 @@ body[data-sky="snow"]       { --halo-a: rgba(210, 230, 255, 0.14); --halo-b: rgb
   grid-template-rows: auto 1fr auto;
 }
 .ambient__top { display: flex; justify-content: space-between; align-items: center; }
-.ambient__hint { font-size: 0.875rem; color: var(--text-2); padding-right: 0.25rem; }
+.ambient__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3rem;            /* cible tactile ≥ 48 px */
+  font-size: 0.875rem;
+  color: var(--text-2);
+  padding-right: 0.25rem;
+}
+.ambient__cta, .peek b {
+  padding: 0.3rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  color: var(--text);
+  font-weight: 600;
+}
+.ambient__hint:active .ambient__cta, .peek:active b { background-color: var(--card-press); }
+
+/* Aperçu des trains hors plage : rappel et retour anticipé */
+.peek {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3rem;
+  align-self: flex-start;
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.peek[hidden], .ambient__hint[hidden], .switch[hidden] { display: none; }
+
+/* Pied de la colonne : état des données à gauche, changement de direction à droite */
+.side__foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 2rem;
+  padding: 0 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--card);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-2);
+}
+/* Bouton discret, mais zone de toucher ≥ 48 px */
+.switch::after { content: ""; position: absolute; inset: -0.5rem -0.25rem; }
+.switch:active { background-color: var(--card-press); }
+.switch svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .ambient__center {
   display: flex;
   flex-direction: column;

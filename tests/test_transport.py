@@ -43,6 +43,36 @@ class OutsideSlotTest(unittest.TestCase):
         data = svc.snapshot()
         self.assertTrue(data["active"])
         self.assertTrue(data["slot"]["forced"])
+        self.assertFalse(data["slot"]["preview"])
+
+    def test_preview_outside_slot(self):
+        svc, _, _ = service(AFTERNOON)
+        data = svc.snapshot(preview="soir")
+        self.assertTrue(data["active"])
+        self.assertEqual(data["slot"]["name"], "Soir")
+        self.assertTrue(data["slot"]["preview"])
+        self.assertFalse(data["slot"]["forced"])
+        self.assertEqual(len(data["panels"]), 2)
+
+    def test_preview_unknown_slot(self):
+        svc, fetch, _ = service(AFTERNOON)
+        data = svc.snapshot(preview="Inconnue")
+        self.assertFalse(data["active"])
+        self.assertEqual(fetch.calls, [])
+
+    def test_preview_replaces_active_slot(self):
+        svc, _, _ = service()
+        data = svc.snapshot(preview="Soir")
+        self.assertEqual(data["slot"]["name"], "Soir")
+        self.assertTrue(data["slot"]["preview"])
+        self.assertEqual(data["panels"][0]["station"], "La Défense")
+
+    def test_preview_of_active_slot_is_not_a_preview(self):
+        svc, _, _ = service()
+        data = svc.snapshot(preview="matin")
+        self.assertEqual(data["slot"]["name"], "Matin")
+        self.assertFalse(data["slot"]["preview"])
+        self.assertEqual(svc.snapshot(preview="Inconnue")["slot"]["name"], "Matin")
 
 
 class ActiveSlotTest(unittest.TestCase):

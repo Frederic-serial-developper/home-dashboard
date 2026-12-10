@@ -39,6 +39,11 @@ end = "06:30"
 # false : affiche tous les messages d'info trafic en cours.
 only_delays = true
 
+[preview]
+# Plage affichée pendant 30 s par le bouton « Voir », hors des plages horaires.
+# Vide ou absent : la prochaine plage.
+slot = "Matin"
+
 # ── Lignes : définies une fois, réutilisées dans les plages ──
 [lines.U]
 label = "Ligne U"

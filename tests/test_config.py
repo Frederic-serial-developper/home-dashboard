@@ -54,6 +54,14 @@ class ValidConfigTest(unittest.TestCase):
             parse_config({"traffic": {"only_delay": True}}, environ={})
         self.assertIn("traffic.only_delay", str(ctx.exception))
 
+    def test_preview_slot(self):
+        self.assertEqual(make_config().preview.slot, "")
+        self.assertEqual(make_config(preview={"slot": "matin"}).preview.slot, "Matin")
+        with self.assertRaises(ConfigError) as ctx:
+            make_config(preview={"slot": "Midi"})
+        self.assertIn("preview.slot", str(ctx.exception))
+        self.assertIn("Matin, Soir", str(ctx.exception))
+
     def test_days(self):
         data = _with(["slots", 0, "days"], ["lun", "Mardi", "ven"])
         c = parse_config(data, environ={})

@@ -61,6 +61,8 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(data["timezone"], "Europe/Paris")
         self.assertEqual(data["night_mode"], {"enabled": True, "start": "23:00", "end": "06:30"})
         self.assertNotIn("api_key", data)
+        self.assertEqual(data["preview_slot"], "")
+        self.assertEqual(data["slots"], ["Matin", "Soir"])
 
     def test_config_route_never_exposes_real_key(self):
         app = build_app(paris(2026, 12, 9, 7, 38))
@@ -121,6 +123,15 @@ class AmbianceTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertFalse(data["active"])
         self.assertEqual(data["next_slot"]["starts_at"], "17:00")
+
+    def test_preview_query(self):
+        app = build_app(paris(2026, 12, 9, 14, 32))
+        status, _, body = app.handle("GET", "/api/transport?slot=Soir")
+        data = json.loads(body)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["active"])
+        self.assertTrue(data["slot"]["preview"])
+        self.assertEqual(data["slot"]["name"], "Soir")
 
     def test_route_error_returns_500(self):
         app = build_app(paris(2026, 12, 9, 14, 32))

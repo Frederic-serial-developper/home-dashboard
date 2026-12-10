@@ -19,7 +19,14 @@
         <button class="clock tap js-clock" data-action="dim" aria-label="Luminosité"></button>
         <div class="date js-date"></div>
         <button class="card wx tap js-wx" data-action="weather" aria-label="Détail météo"></button>
-        <button class="status tap js-status" data-action="refresh" aria-label="Rafraîchir"></button>
+        <div class="side__foot">
+          <button class="status tap js-status" data-action="refresh" aria-label="Rafraîchir"></button>
+          <button class="switch tap js-switch" data-action="switch" aria-label="Changer de direction" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h14l-4-4M20 16H6l4 4"/></svg>
+            <span>Direction</span>
+          </button>
+        </div>
+        <button class="peek tap js-peek" data-action="unpeek" aria-label="Revenir à l'écran d'accueil" hidden></button>
       </div>
       <div class="lines js-lines"></div>
     </section>
@@ -28,7 +35,7 @@
     <section class="layout layout--ambient" aria-label="Ambiance">
       <div class="ambient__top">
         <button class="status tap js-status" data-action="refresh" aria-label="Rafraîchir"></button>
-        <div class="ambient__hint js-hint"></div>
+        <button class="ambient__hint tap js-hint" data-action="peek" aria-label="Afficher les trains pendant 30 secondes"></button>
       </div>
       <div class="ambient__center">
         <button class="clock clock--big tap js-clock" data-action="dim" aria-label="Luminosité"></button>

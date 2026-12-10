@@ -17,6 +17,7 @@ const CONFIG_POLL_MS = 60_000;       // détecte un redémarrage du serveur (mis
 const RETRY_MS = 5_000;
 const SHEET_TIMEOUT_MS = 30_000;     // un panneau se referme seul après 30 s
 const WAKE_MS = 60_000;              // un toucher en mode nuit rallume 60 s
+const PEEK_MS = 30_000;              // aperçu des trains hors plage : 30 s
 const SWIPE_CLOSE_PX = 70;
 
 const state = {
@@ -31,6 +32,8 @@ const state = {
   sheet: null,
   sheetTimer: 0,
   manualDim: false,
+  /** Aperçu d'une plage hors de ses horaires : `{ slot: 'Soir', until: 1733… }`. */
+  peek: null,
   wakeUntil: 0,
   /** Identifiants de départs déjà vus, et instant d'apparition des nouveaux (fondu). */
   seenDeps: new Set(),
@@ -90,8 +93,14 @@ async function loadWeather() {
 }
 
 async function loadTransport() {
+  const { peek } = state;
   try {
-    const data = await getJson('api/transport');
+    const path = peek ? `api/transport?slot=${encodeURIComponent(peek.slot)}` : 'api/transport';
+    const data = await getJson(path);
+    // L'aperçu a commencé ou fini pendant la requête : la réponse ne vaut plus.
+    if (peek !== state.peek) return;
+    // Retour sur la plage normale (ou plage inconnue) : l'aperçu n'a plus lieu d'être.
+    if (peek && !data.slot?.preview) state.peek = null;
     trackNewDepartures(data);
     state.transport = data;
     state.serverOk = true;
@@ -114,6 +123,36 @@ function trackNewDepartures(data) {
   for (const [id, at] of state.freshDeps) if (now - at > 5_000) state.freshDeps.delete(id);
 }
 
+/** Plage montrée par l'aperçu : celle de la configuration (`[preview] slot`), sinon la prochaine. */
+function peekSlot() {
+  return state.config?.preview_slot || state.transport?.next_slot?.name || '';
+}
+
+/** Affiche pendant 30 s les trains d'une plage (toucher sur « Trains à partir de… »). */
+function startPeek() {
+  const slot = peekSlot();
+  if (!slot || state.transport.active) return;
+  state.peek = { slot, until: Date.now() + PEEK_MS };
+  loadTransport();
+}
+
+/** Bouton ⇄ : affiche pendant 30 s la plage suivante dans la liste (l'autre direction). */
+function switchDirection() {
+  const names = state.config?.slots || [];
+  const current = state.transport?.slot?.name;
+  if (names.length < 2 || !current) return;
+  const slot = names[(names.indexOf(current) + 1) % names.length];
+  state.peek = { slot, until: Date.now() + PEEK_MS };
+  loadTransport();
+}
+
+function endPeek() {
+  if (!state.peek) return;
+  state.peek = null;
+  renderPeek();
+  loadTransport();
+}
+
 async function forceRefresh() {
   if (state.refreshing) return;
   state.refreshing = true;
@@ -134,6 +173,7 @@ function renderAll() {
   renderWeather();
   renderLines();
   renderHint();
+  renderPeek();
   renderStatus();
   renderSheet();
 }
@@ -210,7 +250,20 @@ function renderWeather() {
 function renderHint() {
   const t = state.transport;
   const text = t && !t.active ? L.nextSlotText(t.next_slot, new Date(), tz()) : '';
-  setHtml($('.js-hint'), esc(text));
+  const hint = $('.js-hint');
+  hint.hidden = !text;
+  const cta = state.config?.preview_slot ? `Voir ${esc(state.config.preview_slot)}` : 'Voir';
+  setHtml(hint, text ? `<span>${esc(text)}</span><span class="ambient__cta">${cta}</span>` : '');
+}
+
+/** Bouton « Retour · 24 s » pendant un aperçu (disposition Trajet). */
+function renderPeek() {
+  const el = $('.js-peek');
+  const preview = state.peek && state.transport?.slot?.preview;
+  el.hidden = !preview;
+  const left = preview ? Math.max(0, Math.ceil((state.peek.until - Date.now()) / 1000)) : 0;
+  setHtml(el, preview ? `<span>Aperçu ${esc(state.transport.slot.name)}</span><b>Retour · ${left} s</b>` : '');
+  $('.js-switch').hidden = !state.transport?.active || (state.config?.slots || []).length < 2;
 }
 
 /** Indicateur global : vert « À jour », orange « Données de 14:20 », rouge « Hors ligne ». */
@@ -505,6 +558,9 @@ function onAction(event) {
       updateNight();
       break;
     case 'refresh': forceRefresh(); break;
+    case 'peek': startPeek(); break;
+    case 'unpeek': endPeek(); break;
+    case 'switch': switchDirection(); break;
     case 'close': closeSheet(); break;
     default: break;
   }
@@ -529,9 +585,11 @@ function installInteractions() {
 
 function tick() {
   const now = new Date();
+  if (state.peek && now.getTime() >= state.peek.until) endPeek();
   renderClock();
   renderLines();
   renderHint();
+  renderPeek();
   updateNight();
   if (state.sheet?.type === 'line') renderSheet();
 
