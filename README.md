@@ -263,7 +263,7 @@ Ces commandes marchent aussi depuis une connexion SSH :
 | Relancer | `~/quai/deploy/kiosk.sh restart` |
 
 Si Chromium se ferme ou plante, il est relancé automatiquement : utilisez `kiosk.sh stop` pour le
-fermer pour de bon, ou le bouton **Fermer l'affichage** de l'admin (onglet État → Maintenance,
+fermer pour de bon, ou le bouton **Fermer l'affichage** de l'admin (onglet Maintenance,
 toucher deux fois). Le serveur continue de tourner ; `kiosk.sh start` ou une nouvelle session
 relance l'affichage. Avec un clavier branché, `Alt+F4` ferme la fenêtre (elle revient aussitôt).
 
@@ -294,7 +294,7 @@ Le script récupère la dernière version, lance les tests, réapplique l'instal
 le service. L'écran se recharge tout seul dans la minute.
 
 ### Depuis l'admin (sans SSH)
-Onglet **État** → **Rechercher une mise à jour** : le Pi récupère les nouveautés (`git fetch`) et
+Onglet **Maintenance** → **Rechercher une mise à jour** : le Pi récupère les nouveautés (`git fetch`) et
 les liste, sans rien modifier. **Installer** (deuxième toucher pour confirmer) :
 1. le code avance jusqu'à la version listée, et rien de plus (`git merge --ff-only`) ;
 2. les tests sont lancés ; **s'ils échouent, le code revient à la version d'avant** et l'erreur

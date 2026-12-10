@@ -639,7 +639,7 @@ body.admin-open .admin { opacity: 1; transform: none; }
   border: 1px solid var(--card-border);
 }
 .adm-tab {
-  min-width: 7.5rem;
+  min-width: 7rem;
   min-height: 2.75rem;
   padding: 0 1.25rem;
   border-radius: 999px;
@@ -669,6 +669,10 @@ body.admin-open .admin { opacity: 1; transform: none; }
 }
 .adm-body::-webkit-scrollbar { display: none; }
 .adm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+/* Onglets État et Maintenance : les colonnes occupent toute la hauteur, rien ne déborde. */
+.adm-grid--fill { height: 100%; align-items: stretch; }
+.adm-grid--fill > .adm-group { display: flex; flex-direction: column; min-height: 0; }
+.adm-group--fill > .adm-srcs { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .adm-group h3 {
   margin: 0 0 0.5rem 0.25rem;
   font-size: var(--fs-small);
@@ -789,15 +793,35 @@ body.admin-open .admin { opacity: 1; transform: none; }
 
 .adm-actions { display: flex; flex-direction: column; gap: 0.5rem; }
 
-/* Mise à jour (onglet État) */
-.adm-upd { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
-.adm-upd__msg { margin: 0; font-size: 0.875rem; line-height: 1.35; color: var(--text-2); }
-.adm-upd__msg--ok { color: var(--ok); }
-.adm-upd__msg--warn { color: var(--warn); }
-.adm-upd__msg--bad { color: var(--bad); font-weight: 600; }
-.adm-upd__details {
+/* Mise à jour (onglet Maintenance) : carte pleine hauteur, boutons collés en bas */
+.adm-upd {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex: 1;
+  min-height: 0;
+  padding: 0.75rem 0.9rem 0.9rem;
+  border-radius: var(--radius-s);
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+.adm-upd__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
   margin: 0;
-  max-height: 8rem;
+  font-weight: 600;
+}
+.adm-upd__head small { font-size: var(--fs-small); font-weight: 500; color: var(--text-2); }
+.adm-upd__head--ok { color: var(--ok); }
+.adm-upd__head--bad { color: var(--bad); }
+.adm-upd__body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.adm-upd__msg { margin: 0; font-size: 0.8125rem; line-height: 1.35; color: var(--text-2); }
+.adm-upd__msg--warn { color: var(--warn); }
+.adm-upd__details {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
   overflow: auto;
   padding: 0.5rem 0.6rem;
   border-radius: 0.5rem;
@@ -807,12 +831,27 @@ body.admin-open .admin { opacity: 1; transform: none; }
   color: var(--text-2);
   white-space: pre-wrap;
 }
-.adm-upd__list { display: flex; flex-direction: column; gap: 0.35rem; list-style: none; margin: 0; padding: 0; }
-.adm-upd__list li { display: flex; flex-direction: column; font-size: 0.875rem; }
-.adm-upd__list small { color: var(--text-3); font-size: 0.75rem; }
+.adm-upd__list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; }
+.adm-upd__list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--card-border);
+  font-size: 0.8125rem;
+}
+.adm-upd__list li:last-child { border-bottom: 0; }
+.adm-upd__list b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.adm-upd__list small { color: var(--text-3); font-size: 0.6875rem; }
+.adm-upd__more { color: var(--text-2); }
+.adm-upd__bar { display: flex; gap: 0.5rem; flex: none; }
+.adm-upd__bar .adm-btn { flex: 1; }
+.adm-upd__bar .adm-btn--wide { flex: 1.6; }
+.adm-spinner--s { width: 1rem; height: 1rem; border-width: 2px; align-self: center; }
 .adm-btn {
   min-height: 3.25rem;
-  padding: 0 1rem;
+  padding: 0.25rem 1rem;
+  line-height: 1.2;
   border-radius: var(--radius-s);
   background: var(--card);
   border: 1px solid var(--card-border);
@@ -823,7 +862,6 @@ body.admin-open .admin { opacity: 1; transform: none; }
 .adm-btn:disabled { opacity: 0.4; }
 .adm-btn--danger { color: var(--bad); }
 .adm-btn--danger.is-confirm { background: var(--bad); border-color: var(--bad); color: #fff; }
-.adm-info { margin-top: 0.75rem; }
 .adm-info__row {
   display: flex;
   justify-content: space-between;

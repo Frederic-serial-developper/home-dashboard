@@ -65,7 +65,7 @@ export function openAdmin() {
   load();
   armIdle();
   clearInterval(admin.pollTimer);
-  admin.pollTimer = setInterval(() => { if (admin.tab === 'status') load(); }, HEALTH_POLL_MS);
+  admin.pollTimer = setInterval(() => { if (admin.tab !== 'settings') load(); }, HEALTH_POLL_MS);
 }
 
 export function closeAdmin() {
@@ -229,7 +229,7 @@ function onClick(event) {
       admin.tab = value;
       admin.confirm.until = 0;
       render();
-      if (value === 'status') load();
+      if (value !== 'settings') load();
       break;
     case 'toggle': change(key, !values[key]); break;
     case 'choice': change(key, value); break;
@@ -259,14 +259,14 @@ function currentValues() {
 
 function render() {
   if (!admin.el) return;
-  const tabs = [['settings', 'Réglages'], ['status', 'État']].map(([id, label]) => `
+  const tabs = [['settings', 'Réglages'], ['status', 'État'], ['maintenance', 'Maintenance']].map(([id, label]) => `
     <button class="adm-tab tap${admin.tab === id ? ' is-active' : ''}" data-adm="tab" data-value="${id}"
       role="tab" aria-selected="${admin.tab === id}">${label}</button>`).join('');
   let content;
   if (admin.restarting) content = restartingHtml();
   else if (admin.update.busy === 'install') content = busyHtml('Installation de la mise à jour… vérification par les tests.');
   else if (!admin.data) content = `<div class="adm-empty">${esc(admin.error || 'Chargement…')}</div>`;
-  else content = admin.tab === 'settings' ? settingsHtml() : statusHtml();
+  else content = { settings: settingsHtml, status: statusHtml, maintenance: maintenanceHtml }[admin.tab]();
   const html = `
     <header class="adm-head">
       <h2>Admin</h2>
@@ -372,28 +372,43 @@ function statusHtml() {
     ['Python', system.python],
     ['Configuration', system.config_file || 'en mémoire (démo)'],
   ].map(([k, v]) => `<div class="adm-info__row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
-  const confirming = (action) => admin.confirm.action === action && Date.now() < admin.confirm.until;
-  const dangerBtn = (action, label, enabled) => `
-          <button class="adm-btn adm-btn--danger tap${confirming(action) ? ' is-confirm' : ''}" data-adm="${action}"
-            ${enabled ? '' : 'disabled'}>${confirming(action) ? 'Toucher encore pour confirmer' : label}</button>`;
   return `
-    <div class="adm-grid">
-      <section class="adm-group">
+    <div class="adm-grid adm-grid--fill">
+      <section class="adm-group adm-group--fill">
         <h3>Sources de données</h3>
         ${summary}
         <ul class="adm-srcs">${rows || '<li class="adm-src"><span class="adm-src__name">Aucune requête pour l\'instant</span></li>'}</ul>
         <p class="adm-note">Les trains ne sont interrogés que pendant les plages horaires.</p>
       </section>
       <section class="adm-group">
-        <h3>Maintenance</h3>
+        <h3>Système</h3>
+        <div class="adm-info">${info}</div>
+      </section>
+    </div>`;
+}
+
+/** Onglet Maintenance : actions à gauche, mise à jour à droite (boutons toujours visibles en bas). */
+function maintenanceHtml() {
+  const { system } = admin.data;
+  const confirming = (action) => admin.confirm.action === action && Date.now() < admin.confirm.until;
+  const dangerBtn = (action, label, enabled) => `
+          <button class="adm-btn adm-btn--danger tap${confirming(action) ? ' is-confirm' : ''}" data-adm="${action}"
+            ${enabled ? '' : 'disabled'}>${confirming(action) ? 'Toucher encore pour confirmer' : label}</button>`;
+  return `
+    <div class="adm-grid adm-grid--fill">
+      <section class="adm-group">
+        <h3>Actions</h3>
         <div class="adm-actions">
           <button class="adm-btn tap" data-adm="refresh">Rafraîchir les données</button>
           <button class="adm-btn tap" data-adm="reload">Recharger l'écran</button>
           ${dangerBtn('restart', 'Redémarrer le service', system.can_restart)}
           ${dangerBtn('kiosk', 'Fermer l\'affichage', system.can_close_kiosk)}
         </div>
+        <p class="adm-note">Les actions en rouge demandent un second toucher.</p>
+      </section>
+      <section class="adm-group adm-group--fill">
+        <h3>Mise à jour</h3>
         ${updateHtml(system, confirming)}
-        <div class="adm-info">${info}</div>
       </section>
     </div>`;
 }
@@ -406,32 +421,54 @@ function busyHtml(text) {
   return `<div class="adm-empty"><span class="adm-spinner" aria-hidden="true"></span>${esc(text)}</div>`;
 }
 
-/** Bloc « Mise à jour » de l'onglet État. */
+/** Nombre de nouveautés listées : la liste doit laisser les boutons visibles. */
+const UPDATE_LIST_MAX = 5;
+
+/** Panneau « Mise à jour » de l'onglet Maintenance : contenu en haut, boutons collés en bas. */
 function updateHtml(system, confirming) {
-  if (!system.can_update) return '';
+  if (!system.can_update) {
+    return `<div class="adm-upd"><p class="adm-upd__msg">Mise à jour depuis l'écran indisponible :
+      lancez ./deploy/update.sh en SSH.</p></div>`;
+  }
   const u = admin.update;
   const r = u.result;
+  let warning = system.deploy_pending ? 'Une mise à jour attend l\'installation : lancez ./deploy/update.sh en SSH.' : '';
+  let head;
   let body = '';
-  if (u.error) {
-    body = `<p class="adm-upd__msg adm-upd__msg--bad">${esc(u.error)}</p>
-      ${u.details ? `<pre class="adm-upd__details">${esc(u.details)}</pre>` : ''}`;
+  if (u.busy === 'check') {
+    head = '<p class="adm-upd__head"><span class="adm-spinner adm-spinner--s" aria-hidden="true"></span>Recherche…</p>';
+  } else if (u.error) {
+    head = `<p class="adm-upd__head adm-upd__head--bad">${esc(u.error)}</p>`;
+    if (u.details) body = `<pre class="adm-upd__details">${esc(u.details)}</pre>`;
   } else if (r && !r.available) {
-    body = `<p class="adm-upd__msg adm-upd__msg--ok">À jour (${esc(r.current)})</p>`;
+    head = `<p class="adm-upd__head adm-upd__head--ok">À jour <small>${esc(r.current)}</small></p>`;
   } else if (r) {
-    const list = r.commits.slice(0, 6).map((c) => `
-      <li><b>${esc(c.title)}</b><small>${esc(c.sha)} · ${esc(L.formatDay(c.date, admin.data.system.timezone))}</small></li>`).join('');
-    const more = r.commits.length > 6 ? `<li><small>… et ${r.commits.length - 6} autres</small></li>` : '';
-    body = `
-      <ul class="adm-upd__list">${list}${more}</ul>
-      ${r.deploy_changed ? '<p class="adm-upd__msg adm-upd__msg--warn">Touche l\'installation (deploy/) : il faudra aussi lancer ./deploy/update.sh en SSH.</p>' : ''}
-      <button class="adm-btn adm-btn--danger tap${confirming('update-install') ? ' is-confirm' : ''}" data-adm="update-install">
-        ${confirming('update-install') ? 'Toucher encore pour confirmer' : `Installer ${r.available === 1 ? 'la mise à jour' : `les ${r.available} mises à jour`}`}</button>`;
+    if (r.deploy_changed) warning = 'Touche l\'installation (deploy/) : il faudra aussi lancer ./deploy/update.sh en SSH.';
+    head = `<p class="adm-upd__head">${r.available === 1 ? 'Une nouveauté' : `${r.available} nouveautés`}
+      <small>depuis ${esc(r.current)}</small></p>`;
+    const max = UPDATE_LIST_MAX - (warning ? 1 : 0);
+    const shown = r.commits.length > max ? max - 1 : max;
+    const list = r.commits.slice(0, shown).map((c) => `
+      <li><b>${esc(c.title)}</b><small>${esc(c.sha)} · ${esc(L.formatDay(c.date, system.timezone))}</small></li>`).join('');
+    const more = r.commits.length > shown ? `<li class="adm-upd__more">… et ${r.commits.length - shown} autres</li>` : '';
+    body = `<ul class="adm-upd__list">${list}${more}</ul>`;
+  } else {
+    head = `<p class="adm-upd__head">Version ${esc(system.commit || '?')}</p>`;
+    body = '<p class="adm-upd__msg">Cherche les nouveautés sur git. Rien n\'est installé sans votre confirmation.</p>';
   }
-  const label = u.busy === 'check' ? 'Recherche…' : 'Rechercher une mise à jour';
+  const warn = warning ? `<p class="adm-upd__msg adm-upd__msg--warn">${esc(warning)}</p>` : '';
+  const checkLabel = r || u.error ? 'Revérifier' : 'Rechercher une mise à jour';
+  const install = r && r.available ? `
+      <button class="adm-btn adm-btn--danger adm-btn--wide tap${confirming('update-install') ? ' is-confirm' : ''}" data-adm="update-install">
+        ${confirming('update-install') ? 'Toucher encore pour confirmer' : 'Installer'}</button>` : '';
   return `
     <div class="adm-upd">
-      ${system.deploy_pending ? '<p class="adm-upd__msg adm-upd__msg--warn">Une mise à jour attend une installation : lancez ./deploy/update.sh en SSH.</p>' : ''}
-      <button class="adm-btn tap" data-adm="update-check" ${u.busy ? 'disabled' : ''}>${label}</button>
-      ${body}
+      ${head}
+      ${warn}
+      <div class="adm-upd__body">${body}</div>
+      <div class="adm-upd__bar">
+        <button class="adm-btn tap" data-adm="update-check" ${u.busy ? 'disabled' : ''}>${checkLabel}</button>
+        ${install}
+      </div>
     </div>`;
 }
