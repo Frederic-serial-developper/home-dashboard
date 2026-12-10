@@ -99,14 +99,15 @@ class TransportService:
             depuis l'écran, ``?slot=Soir``). Un nom inconnu est ignoré.
         """
         now = self._now()
-        active = find_active_slot(self._config.slots, now, self._forced)
+        weekdays_only = self._config.schedule.weekdays_only
+        active = find_active_slot(self._config.slots, now, self._forced, weekdays_only)
         is_preview = False
         if preview:
             wanted = find_active_slot(self._config.slots, now, preview)
             if wanted is not None and (active is None or wanted.slot.name != active.slot.name):
                 active, is_preview = wanted, True
         if active is None:
-            upcoming = find_next_slot(self._config.slots, now)
+            upcoming = find_next_slot(self._config.slots, now, weekdays_only=weekdays_only)
             return {
                 "updated_at": now.isoformat(),
                 "active": False,

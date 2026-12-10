@@ -351,6 +351,8 @@ function settingsHtml() {
         ${toggleHtml('general.show_seconds', 'Afficher les secondes', '', v)}
         ${toggleHtml('traffic.only_delays', 'Info trafic : retards et suppressions',
     'Masque les travaux et les simples informations', v)}
+        ${toggleHtml('schedule.weekdays_only', 'Trains en semaine seulement',
+    'Le samedi et le dimanche, l\'écran affiche l\'heure', v)}
         ${choiceHtml('preview.slot', 'Bouton « Voir » hors plage', 'Trains affichés 30 s depuis l\'écran d\'accueil',
     [['', 'Prochaine'], ...slots.map((s) => [s, s])], v)}
       </section>

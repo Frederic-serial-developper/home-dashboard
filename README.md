@@ -213,6 +213,7 @@ nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
 | `[night_mode]` | Plage du mode nuit |
 | `[refresh]` | Fréquences de rafraîchissement (facultatif) |
 | `[preview]` | `slot = "Matin"` : plage affichée par le bouton « Voir » hors plage (vide = la prochaine) |
+| `[schedule]` | `weekdays_only = true` : plages du lundi au vendredi seulement ; le week-end, l'écran reste sur l'heure (par défaut `false` ; modifiable dans l'admin) |
 | `[traffic]` | `only_delays = true` (par défaut) : n'affiche que les messages de retard ou de suppression |
 | `[lines.X]` | Une ligne : libellé, identifiant IDFM (`C01741` pour U, `C01736` pour N), couleur |
 | `[[slots]]` | Une plage horaire et ses cartes `[[slots.panels]]` |

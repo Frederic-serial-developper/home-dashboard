@@ -430,7 +430,8 @@ Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 **`GET /api/admin`**, **`POST /api/admin/settings`**, **`POST /api/admin/restart`**, **`POST /api/admin/close-kiosk`**,
 **`POST /api/admin/update/check`**, **`POST /api/admin/update/install`** — interface d'admin
 (appui long de 1,5 s sur l'heure, ou page `/admin`). Réglages modifiables : `night_mode.enabled`,
-`night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`.
+`night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`,
+`schedule.weekdays_only`.
 Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
 lignes concernées (en mode démo : en mémoire seulement). Le texte obtenu est relu et validé avant
 d'être enregistré : s'il n'est pas valide ou ne contient pas les nouvelles valeurs (table en ligne,
@@ -524,6 +525,9 @@ end = "06:30"
 
 [traffic]
 only_delays = true       # seulement les retards et suppressions
+
+[schedule]
+weekdays_only = false    # true : aucune plage le samedi et le dimanche (heure seule)
 
 # ── Lignes : définies une fois, réutilisées dans les plages ──
 [lines.U]

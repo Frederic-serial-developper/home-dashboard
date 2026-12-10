@@ -62,6 +62,17 @@ class ValidConfigTest(unittest.TestCase):
         self.assertIn("preview.slot", str(ctx.exception))
         self.assertIn("Matin, Soir", str(ctx.exception))
 
+    def test_schedule_weekdays_only(self):
+        self.assertFalse(parse_config({}, environ={}).schedule.weekdays_only)
+        self.assertFalse(make_config().schedule.weekdays_only)
+        self.assertTrue(make_config(schedule={"weekdays_only": True}).schedule.weekdays_only)
+        with self.assertRaises(ConfigError) as ctx:
+            make_config(schedule={"weekdays_only": "oui"})
+        self.assertIn("schedule.weekdays_only", str(ctx.exception))
+        with self.assertRaises(ConfigError) as ctx:
+            make_config(schedule={"weekend": True})
+        self.assertIn("schedule.weekend", str(ctx.exception))
+
     def test_allowed_hosts(self):
         self.assertEqual(make_config().general.allowed_hosts, ())
         c = make_config(general={"allowed_hosts": [" Ecran.Maison ", "quai.lan"]})
@@ -162,6 +173,7 @@ class FileTest(unittest.TestCase):
         c = load_config(PROJECT / "config.example.toml", environ={})
         self.assertEqual([s.name for s in c.slots], ["Matin", "Soir"])
         self.assertEqual(c.slots[1].panels[1].destination_match, ("Rambouillet", "Verriere"))
+        self.assertFalse(c.schedule.weekdays_only)
 
     @unittest.skipIf(cfg.tomllib is None, "tomllib nécessite Python 3.11")
     def test_invalid_toml(self):

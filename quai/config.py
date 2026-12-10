@@ -115,6 +115,15 @@ class PreviewConfig:
 
 
 @dataclass(frozen=True)
+class ScheduleConfig:
+    """Réglages communs à toutes les plages horaires."""
+
+    #: Plages actives du lundi au vendredi seulement : le week-end, l'écran
+    #: reste sur l'heure (aucun train interrogé).
+    weekdays_only: bool = False
+
+
+@dataclass(frozen=True)
 class LineConfig:
     """Une ligne de transport, réutilisable dans plusieurs plages."""
 
@@ -164,6 +173,7 @@ class Config:
     slots: Tuple[SlotConfig, ...] = ()
     traffic: TrafficConfig = field(default_factory=TrafficConfig)
     preview: PreviewConfig = field(default_factory=PreviewConfig)
+    schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -199,7 +209,8 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
     """Construit une :class:`Config` à partir du contenu TOML déjà décodé."""
     env = os.environ if environ is None else environ
     root = _Table(data, "")
-    root.only(["general", "prim", "weather", "night_mode", "refresh", "traffic", "preview", "lines", "slots"])
+    root.only(["general", "prim", "weather", "night_mode", "refresh", "traffic", "preview", "schedule",
+               "lines", "slots"])
 
     general = _parse_general(root.table("general"))
     prim = _parse_prim(root.table("prim"), env)
@@ -210,7 +221,8 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
     lines = _parse_lines(root.table("lines"))
     slots = _parse_slots(root.list_of_tables("slots"), lines)
     preview = _parse_preview(root.table("preview"), slots)
-    return Config(general, prim, weather, night, refresh, lines, slots, traffic, preview)
+    schedule = _parse_schedule(root.table("schedule"))
+    return Config(general, prim, weather, night, refresh, lines, slots, traffic, preview, schedule)
 
 
 # ─────────────────────────── Sections ───────────────────────────
@@ -285,6 +297,11 @@ def _parse_refresh(t: "_Table") -> RefreshConfig:
 def _parse_traffic(t: "_Table") -> TrafficConfig:
     t.only(["only_delays"])
     return TrafficConfig(only_delays=t.boolean("only_delays", TrafficConfig().only_delays))
+
+
+def _parse_schedule(t: "_Table") -> ScheduleConfig:
+    t.only(["weekdays_only"])
+    return ScheduleConfig(weekdays_only=t.boolean("weekdays_only", ScheduleConfig().weekdays_only))
 
 
 def _parse_preview(t: "_Table", slots: Tuple[SlotConfig, ...]) -> PreviewConfig:

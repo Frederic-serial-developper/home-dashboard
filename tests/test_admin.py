@@ -53,6 +53,7 @@ class ApplySettingsTest(unittest.TestCase):
         values = settings_of(make_config())["values"]
         self.assertEqual(values["night_mode.start"], "23:00")
         self.assertTrue(values["traffic.only_delays"])
+        self.assertIs(values["schedule.weekdays_only"], False)
         self.assertEqual(settings_of(make_config())["slots"], ["Matin", "Soir"])
 
     def test_apply(self):
@@ -66,12 +67,28 @@ class ApplySettingsTest(unittest.TestCase):
         self.assertEqual(config.preview.slot, "Soir")
         self.assertEqual(written["night_mode.start"], "09:05")
         self.assertEqual(written["preview.slot"], "Soir")
+        self.assertNotIn("schedule.weekdays_only", written)
+        self.assertFalse(config.schedule.weekdays_only)
+
+    def test_apply_weekdays_only(self):
+        base = make_config()
+        config, written = apply_settings(base, {"schedule.weekdays_only": True})
+        self.assertTrue(config.schedule.weekdays_only)
+        self.assertEqual(written, {"schedule.weekdays_only": True})
+        self.assertTrue(settings_of(config)["values"]["schedule.weekdays_only"])
+        # Le reste de la configuration est intact.
+        self.assertEqual(config.slots, base.slots)
+        self.assertEqual(config.night_mode, base.night_mode)
+        config, _ = apply_settings(config, {"schedule.weekdays_only": False})
+        self.assertFalse(config.schedule.weekdays_only)
 
     def test_rejects(self):
         base = make_config()
         for changes in ({}, {"general.port": 80}, {"night_mode.enabled": "oui"},
                         {"night_mode.start": "25:00"}, {"preview.slot": "Midi"},
-                        {"night_mode.start": "06:30", "night_mode.end": "06:30"}):
+                        {"night_mode.start": "06:30", "night_mode.end": "06:30"},
+                        {"schedule.weekdays_only": "true"}, {"schedule.weekdays_only": 1},
+                        {"schedule.weekend": True}):
             with self.assertRaises(SettingsError, msg=changes):
                 apply_settings(base, changes)
 
@@ -112,6 +129,26 @@ class TomlWriteTest(unittest.TestCase):
         self.assertLess(text.index("[preview]"), text.index("# ── Lignes ──"))
         self.assertIn('[preview]\nslot = "Matin"\n\n# ── Lignes ──', text)
 
+    def test_add_schedule_section_before_lines(self):
+        # Ancien config.toml sans section [schedule] : elle est créée avant les lignes.
+        text = set_toml_value(SAMPLE, "schedule", "weekdays_only", True)
+        self.assertIn('[schedule]\nweekdays_only = true\n\n# ── Lignes ──', text)
+
+    @unittest.skipIf(tomllib is None, "tomllib indisponible (Python < 3.11)")
+    def test_weekdays_only_written_to_old_file(self):
+        old = EXAMPLE[:EXAMPLE.index("[schedule]")] + EXAMPLE[EXAMPLE.index("# ── Lignes"):]
+        self.assertNotIn("[schedule]", old)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(old, encoding="utf-8")
+            write_settings(path, {"schedule.weekdays_only": True})
+            config = load_config(path)
+            self.assertTrue(config.schedule.weekdays_only)
+            self.assertEqual(len(config.slots), 2)
+            write_settings(path, {"schedule.weekdays_only": False})
+            self.assertFalse(load_config(path).schedule.weekdays_only)
+            self.assertEqual(path.read_text(encoding="utf-8").count("[schedule]"), 1)
+
     def test_add_section_to_empty_file(self):
         self.assertEqual(set_toml_value("", "traffic", "only_delays", False), "[traffic]\nonly_delays = false\n")
 
@@ -126,19 +163,20 @@ class TomlWriteTest(unittest.TestCase):
             path.write_text((PROJECT / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
             write_settings(path, {"night_mode.start": "22:00", "night_mode.enabled": False,
                                   "traffic.only_delays": False, "preview.slot": "Soir",
-                                  "general.show_seconds": False})
+                                  "general.show_seconds": False, "schedule.weekdays_only": True})
             config = load_config(path)
             self.assertEqual(config.night_mode.start, time(22, 0))
             self.assertFalse(config.night_mode.enabled)
             self.assertFalse(config.traffic.only_delays)
             self.assertEqual(config.preview.slot, "Soir")
             self.assertFalse(config.general.show_seconds)
+            self.assertTrue(config.schedule.weekdays_only)
             self.assertEqual(len(config.slots), 2)
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["config.toml"])
 
 
-def build_app(config_path=None, restart=None, close_kiosk=None, updater=None):
-    now = paris(2026, 12, 9, 7, 38)
+def build_app(config_path=None, restart=None, close_kiosk=None, updater=None, now=None):
+    now = now or paris(2026, 12, 9, 7, 38)
     config = make_config(prim={"api_key": DEMO_API_KEY})
     clock = lambda: now  # noqa: E731
     fetch = make_demo_fetch(clock)
@@ -181,6 +219,23 @@ class AdminRoutesTest(unittest.TestCase):
         _, _, body = app.handle("GET", "/api/config")
         self.assertEqual(json.loads(body)["preview_slot"], "Soir")
         self.assertIs(app.transport._config, app.config)
+
+    def test_update_weekdays_only_switches_display(self):
+        # Samedi matin : trains affichés, puis heure seule une fois l'option cochée.
+        app = build_app(now=paris(2026, 12, 12, 7, 38))
+        _, _, body = app.handle("GET", "/api/transport")
+        self.assertTrue(json.loads(body)["active"])
+        status, data = post(app, "/api/admin/settings", {"changes": {"schedule.weekdays_only": True}})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["values"]["schedule.weekdays_only"])
+        _, _, body = app.handle("GET", "/api/transport")
+        transport = json.loads(body)
+        self.assertFalse(transport["active"])
+        self.assertEqual(transport["next_slot"]["name"], "Matin")
+        _, _, body = app.handle("GET", "/api/transport?slot=Matin")
+        self.assertTrue(json.loads(body)["slot"]["preview"])
+        _, _, body = app.handle("GET", "/api/admin")
+        self.assertTrue(json.loads(body)["settings"]["values"]["schedule.weekdays_only"])
 
     def test_update_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:

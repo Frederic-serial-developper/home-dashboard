@@ -75,6 +75,62 @@ class OutsideSlotTest(unittest.TestCase):
         self.assertEqual(svc.snapshot(preview="Inconnue")["slot"]["name"], "Matin")
 
 
+SATURDAY_MORNING = paris(2026, 12, 12, 7, 38)
+SUNDAY_EVENING = paris(2026, 12, 13, 18, 0)
+WEEKDAYS_ONLY = {"schedule": {"weekdays_only": True}}
+
+
+class WeekdaysOnlyTest(unittest.TestCase):
+    """Option ``[schedule] weekdays_only`` : le week-end, disposition Ambiance sans appel réseau."""
+
+    def test_weekend_shows_clock_without_network_call(self):
+        for now in (SATURDAY_MORNING, SUNDAY_EVENING):
+            svc, fetch, _ = service(now, config=make_config(**WEEKDAYS_ONLY))
+            data = svc.snapshot()
+            self.assertFalse(data["active"], now)
+            self.assertEqual(data["panels"], [])
+            self.assertEqual(data["next_slot"]["name"], "Matin")
+            self.assertEqual(data["next_slot"]["starts_at_iso"], paris(2026, 12, 14, 6, 0).isoformat())
+            self.assertEqual(fetch.calls, [])
+
+    def test_weekend_unchanged_when_disabled(self):
+        svc, fetch, _ = service(SATURDAY_MORNING)
+        data = svc.snapshot()
+        self.assertTrue(data["active"])
+        self.assertEqual(data["slot"]["name"], "Matin")
+        self.assertGreater(len(fetch.calls), 0)
+
+    def test_weekdays_unchanged_when_enabled(self):
+        svc, _, _ = service(MORNING, config=make_config(**WEEKDAYS_ONLY))
+        data = svc.snapshot()
+        self.assertTrue(data["active"])
+        self.assertEqual(data["slot"]["name"], "Matin")
+        self.assertEqual(len(data["panels"]), 2)
+        svc, _, _ = service(AFTERNOON, config=make_config(**WEEKDAYS_ONLY))
+        self.assertEqual(svc.snapshot()["next_slot"]["starts_at"], "17:00")
+
+    def test_preview_still_works_on_weekend(self):
+        svc, _, _ = service(SATURDAY_MORNING, config=make_config(**WEEKDAYS_ONLY))
+        data = svc.snapshot(preview="Matin")
+        self.assertTrue(data["active"])
+        self.assertTrue(data["slot"]["preview"])
+        self.assertEqual(len(data["panels"]), 2)
+
+    def test_forced_slot_still_works_on_weekend(self):
+        svc, _, _ = service(SATURDAY_MORNING, config=make_config(**WEEKDAYS_ONLY), forced="Soir")
+        data = svc.snapshot()
+        self.assertTrue(data["active"])
+        self.assertTrue(data["slot"]["forced"])
+
+    def test_reconfigure_applies_immediately(self):
+        svc, _, _ = service(SATURDAY_MORNING)
+        self.assertTrue(svc.snapshot()["active"])
+        svc.reconfigure(make_config(**WEEKDAYS_ONLY))
+        self.assertFalse(svc.snapshot()["active"])
+        svc.reconfigure(make_config())
+        self.assertTrue(svc.snapshot()["active"])
+
+
 class ActiveSlotTest(unittest.TestCase):
     def test_panels(self):
         svc, fetch, _ = service()

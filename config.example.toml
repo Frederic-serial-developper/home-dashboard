@@ -45,6 +45,13 @@ only_delays = true
 # Vide ou absent : la prochaine plage.
 slot = "Matin"
 
+[schedule]
+# true : plages horaires du lundi au vendredi seulement ; le samedi et le
+#        dimanche, l'écran reste sur l'heure (aucun train interrogé).
+#        Le bouton « Voir » montre toujours les trains à la demande.
+# false : les plages suivent leur propre liste de jours (days).
+weekdays_only = false
+
 # ── Lignes : définies une fois, réutilisées dans les plages ──
 [lines.U]
 label = "Ligne U"

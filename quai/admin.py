@@ -1,7 +1,7 @@
 """Réglages modifiables depuis l'interface d'admin, et écriture dans ``config.toml``.
 
 Seuls quelques réglages simples sont exposés (mode nuit, secondes, filtre
-info trafic, plage du bouton « Voir »). Chaque changement est validé, appliqué
+info trafic, plage du bouton « Voir », trains en semaine seulement). Chaque changement est validé, appliqué
 immédiatement à la configuration en mémoire, puis écrit dans ``config.toml``
 par une modification ciblée des lignes concernées : les commentaires et la
 mise en forme du fichier sont conservés.
@@ -29,6 +29,7 @@ SETTINGS: Dict[str, Tuple[str, str, type]] = {
     "general.show_seconds": ("general", "show_seconds", bool),
     "traffic.only_delays": ("traffic", "only_delays", bool),
     "preview.slot": ("preview", "slot", str),
+    "schedule.weekdays_only": ("schedule", "weekdays_only", bool),
 }
 
 
@@ -46,6 +47,7 @@ def settings_of(config: Config) -> Dict[str, Any]:
             "general.show_seconds": config.general.show_seconds,
             "traffic.only_delays": config.traffic.only_delays,
             "preview.slot": config.preview.slot,
+            "schedule.weekdays_only": config.schedule.weekdays_only,
         },
         "slots": [slot.name for slot in config.slots],
     }
@@ -59,7 +61,7 @@ def apply_settings(config: Config, changes: Mapping[str, Any]) -> Tuple[Config, 
     if not isinstance(changes, Mapping) or not changes:
         raise SettingsError("Aucun réglage à modifier")
     night, general = config.night_mode, config.general
-    traffic, preview = config.traffic, config.preview
+    traffic, preview, schedule = config.traffic, config.preview, config.schedule
     to_write: Dict[str, Any] = {}
     for key, value in changes.items():
         if key not in SETTINGS:
@@ -82,10 +84,13 @@ def apply_settings(config: Config, changes: Mapping[str, Any]) -> Tuple[Config, 
         elif key == "preview.slot":
             value = _slot_name(config, value)
             preview = dataclasses.replace(preview, slot=value)
+        elif key == "schedule.weekdays_only":
+            schedule = dataclasses.replace(schedule, weekdays_only=value)
         to_write[key] = value
     if night.start == night.end:
         raise SettingsError("Le début et la fin du mode nuit doivent être différents")
-    new = dataclasses.replace(config, night_mode=night, general=general, traffic=traffic, preview=preview)
+    new = dataclasses.replace(config, night_mode=night, general=general, traffic=traffic, preview=preview,
+                              schedule=schedule)
     return new, to_write
 
 
