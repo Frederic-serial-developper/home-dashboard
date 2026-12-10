@@ -30,11 +30,6 @@ class HttpError(Exception):
         super().__init__(message)
         self.status = status
 
-    @property
-    def is_network(self) -> bool:
-        """Vrai si l'appel n'a pas atteint le serveur (pas de code HTTP)."""
-        return self.status is None
-
 
 class RateLimited(HttpError):
     """Le service a répondu HTTP 429 : quota dépassé, il faut espacer les appels."""

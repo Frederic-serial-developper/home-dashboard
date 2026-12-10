@@ -1,4 +1,4 @@
-// Tests des fonctions pures de web/js/lib.js — lancement : node --test tests_js/
+// Tests des fonctions pures de web/js/lib.js — lancement : node --test 'tests_js/*.test.mjs'
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 

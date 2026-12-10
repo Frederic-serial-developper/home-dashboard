@@ -54,9 +54,6 @@ const DEFS = `
   <linearGradient id="qg-bolt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE38F"/><stop offset="1" stop-color="#FFB547"/></linearGradient>
   <path id="q-cloud" d="${CLOUD}"/>`;
 
-/** Noms d'icônes disponibles (identiques à ceux renvoyés par le serveur). */
-export const ICON_NAMES = Object.keys(SYMBOLS);
-
 /** Insère le sprite dans la page (une seule fois). Il ne doit pas être en `display:none`. */
 export function installIcons(doc = document) {
   if (doc.getElementById('quai-icons')) return;

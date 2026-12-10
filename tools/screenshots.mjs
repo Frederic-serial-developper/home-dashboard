@@ -8,7 +8,7 @@
 //  1280×720 : les deux dispositions, le détail météo et le détail d'une ligne.
 //  Nécessite Python 3.11+ et un navigateur basé sur Chromium.
 // ─────────────────────────────────────────────────────────────
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -24,7 +24,9 @@ const CANDIDATES = [
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
 ];
-const browserPath = args.browser || CANDIDATES.find((c) => !c.startsWith('/') || existsSync(c));
+// Un nom sans chemin n'est retenu que s'il est réellement installé (dans le PATH).
+const installed = (c) => (c.startsWith('/') ? existsSync(c) : spawnSync('which', [c]).status === 0);
+const browserPath = args.browser || CANDIDATES.find(installed);
 const python = args.python || 'python3';
 const outDir = resolve(args.out || join(ROOT, 'screenshots'));
 const DEBUG_PORT = 9339;
@@ -68,6 +70,7 @@ async function openTab() {
 }
 
 async function main() {
+  if (!browserPath) throw new Error('Aucun navigateur Chromium trouvé : précisez-le avec --browser CHEMIN');
   mkdirSync(outDir, { recursive: true });
   for (const { port, slot } of Object.values(SERVERS)) {
     start(python, ['-m', 'quai', '--demo', '--force-slot', slot, '--port', String(port)]);

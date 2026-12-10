@@ -26,7 +26,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-_LINE_CODE_RE = re.compile(r"C\d{5}")
+from .config import normalize_line_ref
+
 _FRACTION_RE = re.compile(r"\.(\d+)")
 
 
@@ -92,9 +93,8 @@ def normalize(text: str) -> str:
 
 
 def extract_line_code(ref: Optional[str]) -> Optional[str]:
-    """``"STIF:Line::C01741:"`` → ``"C01741"``."""
-    match = _LINE_CODE_RE.search(ref or "")
-    return match.group(0) if match else None
+    """``"STIF:Line::C01741:"`` → ``"C01741"`` (même règle que ``line_ref`` dans config.toml)."""
+    return normalize_line_ref(ref or "")
 
 
 def parse_datetime(text: Optional[str]) -> Optional[datetime]:
