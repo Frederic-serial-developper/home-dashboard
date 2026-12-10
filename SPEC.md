@@ -433,7 +433,12 @@ Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 `night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`.
 Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
 lignes concernées (en mode démo : en mémoire seulement). Les requêtes `POST` doivent être en
-`application/json`, ce qui empêche une autre page web de les envoyer. Le redémarrage relance
+`application/json`, ce qui empêche une autre page web de les envoyer. Les routes d'admin et toutes
+les routes `POST` refusent (403) un en-tête `Host` inconnu, contre le « DNS rebinding » : sont
+acceptés `localhost`, toute adresse IP, le nom de la machine (avec ou sans `.local`) et les noms de
+`general.allowed_hosts`. Les `POST` d'admin ne sont acceptés que depuis la machine elle-même
+(adresse de bouclage) ; depuis un autre appareil, `GET /api/admin` renvoie `system.read_only: true`
+et l'interface se met en lecture seule. Le redémarrage relance
 `python3 -m quai` dans le même processus (`execve`), sous systemd comme à la main. La fermeture de
 l'affichage lance `deploy/kiosk.sh stop` (Chromium de Quai et sa boucle de relance ; le serveur
 continue) ; indisponible en mode démo.

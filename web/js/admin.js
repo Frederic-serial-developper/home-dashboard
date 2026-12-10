@@ -17,6 +17,13 @@ const CONFIRM_MS = 4_000;
 
 const esc = L.escapeHtml;
 
+/** Actions refusées quand l'admin est ouverte depuis un autre appareil que le Pi. */
+const WRITE_ACTIONS = new Set(['toggle', 'choice', 'time', 'restart', 'kiosk', 'update-check', 'update-install']);
+const READ_ONLY_TEXT = 'Lecture seule : les modifications se font sur l\'écran du Pi.';
+
+/** Vrai si l'admin est consultée depuis un autre appareil (le serveur refuse alors les modifications). */
+const readOnly = () => !!admin.data?.system?.read_only;
+
 const admin = {
   el: null,
   hooks: null,
@@ -222,6 +229,10 @@ function onClick(event) {
   const target = event.target.closest('[data-adm]');
   if (!target || target.disabled) return;
   const { adm, key, value, step } = target.dataset;
+  if (readOnly() && WRITE_ACTIONS.has(adm)) {
+    toast(READ_ONLY_TEXT, 'bad');
+    return;
+  }
   const values = currentValues();
   switch (adm) {
     case 'close': closeAdmin(); break;
@@ -289,7 +300,7 @@ function render() {
 function toggleHtml(key, label, hint, values) {
   const on = !!values[key];
   return `
-    <button class="adm-row adm-row--toggle tap" data-adm="toggle" data-key="${key}" role="switch" aria-checked="${on}">
+    <button class="adm-row adm-row--toggle tap" data-adm="toggle" data-key="${key}" role="switch" aria-checked="${on}"${readOnly() ? ' disabled' : ''}>
       <span class="adm-row__text"><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</span>
       <span class="adm-switch${on ? ' is-on' : ''}" aria-hidden="true"><i></i></span>
     </button>`;
@@ -313,7 +324,7 @@ function timeHtml(key, label, values, disabled) {
 function choiceHtml(key, label, hint, options, values) {
   const buttons = options.map(([value, text]) => `
     <button class="adm-seg tap${values[key] === value ? ' is-active' : ''}" data-adm="choice" data-key="${key}"
-      data-value="${esc(value)}" aria-pressed="${values[key] === value}">${esc(text)}</button>`).join('');
+      data-value="${esc(value)}" aria-pressed="${values[key] === value}"${readOnly() ? ' disabled' : ''}>${esc(text)}</button>`).join('');
   return `
     <div class="adm-row adm-row--stack">
       <span class="adm-row__text"><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</span>
@@ -324,8 +335,9 @@ function choiceHtml(key, label, hint, options, values) {
 function settingsHtml() {
   const v = currentValues();
   const slots = admin.data.settings.slots || [];
-  const nightOff = !v['night_mode.enabled'];
-  const status = admin.saving ? 'Enregistrement…' : (Object.keys(admin.pending).length ? 'Modifié' : '');
+  const nightOff = !v['night_mode.enabled'] || readOnly();
+  const status = readOnly() ? READ_ONLY_TEXT
+    : admin.saving ? 'Enregistrement…' : (Object.keys(admin.pending).length ? 'Modifié' : '');
   return `
     <div class="adm-grid">
       <section class="adm-group">
@@ -393,7 +405,7 @@ function maintenanceHtml() {
   const confirming = (action) => admin.confirm.action === action && Date.now() < admin.confirm.until;
   const dangerBtn = (action, label, enabled) => `
           <button class="adm-btn adm-btn--danger tap${confirming(action) ? ' is-confirm' : ''}" data-adm="${action}"
-            ${enabled ? '' : 'disabled'}>${confirming(action) ? 'Toucher encore pour confirmer' : label}</button>`;
+            ${enabled && !readOnly() ? '' : 'disabled'}>${confirming(action) ? 'Toucher encore pour confirmer' : label}</button>`;
   return `
     <div class="adm-grid adm-grid--fill">
       <section class="adm-group">
@@ -404,7 +416,7 @@ function maintenanceHtml() {
           ${dangerBtn('restart', 'Redémarrer le service', system.can_restart)}
           ${dangerBtn('kiosk', 'Fermer l\'affichage', system.can_close_kiosk)}
         </div>
-        <p class="adm-note">Les actions en rouge demandent un second toucher.</p>
+        <p class="adm-note">${readOnly() ? esc(READ_ONLY_TEXT) : 'Les actions en rouge demandent un second toucher.'}</p>
       </section>
       <section class="adm-group adm-group--fill">
         <h3>Mise à jour</h3>
@@ -467,7 +479,7 @@ function updateHtml(system, confirming) {
       ${warn}
       <div class="adm-upd__body">${body}</div>
       <div class="adm-upd__bar">
-        <button class="adm-btn tap" data-adm="update-check" ${u.busy ? 'disabled' : ''}>${checkLabel}</button>
+        <button class="adm-btn tap" data-adm="update-check" ${u.busy || readOnly() ? 'disabled' : ''}>${checkLabel}</button>
         ${install}
       </div>
     </div>`;

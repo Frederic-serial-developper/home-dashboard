@@ -88,9 +88,14 @@ Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisa
   écran pour revenir au bureau (deuxième toucher pour confirmer), mettre à jour depuis git
   (voir [Mise à jour](#5-mise-à-jour)).
 
-L'admin n'est pas protégée par un code : quiconque touche l'écran, ou ouvre `/admin` depuis le
-réseau local quand `host = "0.0.0.0"`, peut changer ces réglages. Elle se referme seule après
-3 minutes sans toucher.
+L'admin n'est pas protégée par un code : quiconque touche l'écran peut changer ces réglages.
+Depuis un autre appareil (`/admin` ouvert sur un téléphone quand `host = "0.0.0.0"`), elle est
+en **lecture seule** : l'état se consulte, mais réglages, redémarrage, fermeture de l'affichage
+et mise à jour ne se font que sur l'écran du Pi. Les pages d'autres sites ne peuvent pas
+l'atteindre : le serveur refuse les requêtes d'admin adressées à un nom inconnu (en-tête `Host`).
+Seuls `localhost`, le nom du Pi (avec ou sans `.local`) et les adresses IP sont acceptés ; un
+autre nom DNS du réseau local s'ajoute dans `[general] allowed_hosts`. Elle se referme seule
+après 3 minutes sans toucher.
 
 ### Mode nuit
 De 23:00 à 06:30 (réglable), l'écran descend à environ 30 % de luminosité avec une teinte plus chaude.

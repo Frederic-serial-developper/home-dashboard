@@ -10,7 +10,8 @@ from datetime import datetime
 from helpers import make_config, paris
 
 from quai.demo import DEMO_API_KEY, make_demo_fetch
-from quai.server import QuaiApp, create_server
+from quai.admin import AdminService
+from quai.server import QuaiApp, create_server, host_allowed, host_name, is_loopback
 from quai.stops import StopResolver
 from quai.transport import TransportService
 from quai.weather import WeatherService
@@ -42,8 +43,9 @@ class ServerTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def request(self, path, method="GET"):
-        req = urllib.request.Request(self.base + path, method=method, data=b"" if method == "POST" else None)
+    def request(self, path, method="GET", headers=None):
+        req = urllib.request.Request(self.base + path, method=method, data=b"" if method == "POST" else None,
+                                     headers=headers or {})
         try:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return resp.status, dict(resp.headers), resp.read()
@@ -139,6 +141,107 @@ class AmbianceTest(unittest.TestCase):
         status, _, body = app.handle("GET", "/api/weather")
         self.assertEqual(status, 500)
         self.assertIn("erreur", json.loads(body)["error"])
+
+
+class HostCheckTest(unittest.TestCase):
+    """Protection contre le « DNS rebinding » : l'en-tête Host doit désigner ce serveur."""
+
+    def test_host_name(self):
+        self.assertEqual(host_name("Quai.local:8080"), "quai.local")
+        self.assertEqual(host_name("[::1]:8080"), "::1")
+        self.assertEqual(host_name("::1"), "::1")
+        self.assertEqual(host_name("localhost."), "localhost")
+        self.assertEqual(host_name(""), "")
+
+    def test_allowed(self):
+        for host in ("localhost:8080", "127.0.0.1:8080", "192.168.1.20", "[::1]:8080", "raspberrypi",
+                     "RaspberryPi.local:8080", "app.localhost", "", "ecran.maison:8080"):
+            self.assertTrue(host_allowed(host, ("ecran.maison",), hostname="raspberrypi"), host)
+
+    def test_refused(self):
+        for host in ("evil.example", "evil.example:8080", "raspberrypi.evil.example", "ecran.maison"):
+            self.assertFalse(host_allowed(host, (), hostname="raspberrypi.local"), host)
+
+    def test_loopback(self):
+        for client in ("127.0.0.1", "127.0.1.1", "::1", "::ffff:127.0.0.1"):
+            self.assertTrue(is_loopback(client), client)
+        for client in ("192.168.1.30", "::ffff:192.168.1.30", "fe80::1", "", "nimporte"):
+            self.assertFalse(is_loopback(client), client)
+
+    def test_sensitive_routes_refuse_unknown_host(self):
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        app.admin = AdminService(None, app.reconfigure)
+        evil = {"host": "evil.example", "client": "127.0.0.1"}
+        self.assertEqual(app.handle("GET", "/api/admin", **evil)[0], 403)
+        self.assertEqual(app.handle("POST", "/api/admin/settings", b'{"changes": {"general.show_seconds": false}}',
+                                    "application/json", **evil)[0], 403)
+        self.assertTrue(app.config.general.show_seconds)
+        self.assertEqual(app.handle("POST", "/api/refresh", b"{}", "application/json", **evil)[0], 403)
+
+    def test_dashboard_works_under_any_name(self):
+        # Pas de régression : l'écran reste consultable sous un nom DNS quelconque.
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        for path in ("/", "/api/config", "/api/weather", "/api/transport", "/api/health"):
+            self.assertEqual(app.handle("GET", path, host="ecran.maison", client="192.168.1.30")[0], 200, path)
+
+    def test_allowed_hosts_from_config(self):
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        app.admin = AdminService(None, app.reconfigure)
+        app.config = make_config(general={"allowed_hosts": ["Ecran.Maison"]})
+        self.assertEqual(app.handle("GET", "/api/admin", host="ecran.maison:8080")[0], 200)
+
+    def test_real_server_checks_host(self):
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        app.admin = AdminService(None, app.reconfigure)
+        server = create_server(app, "127.0.0.1", 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            base = f"http://127.0.0.1:{server.server_address[1]}/api/admin"
+            with urllib.request.urlopen(base, timeout=5) as resp:
+                self.assertFalse(json.loads(resp.read())["system"]["read_only"])
+            req = urllib.request.Request(base, headers={"Host": "evil.example"})
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class RemoteAdminTest(unittest.TestCase):
+    """Depuis un autre appareil que le Pi, l'admin se consulte mais ne modifie rien."""
+
+    def setUp(self):
+        self.calls = []
+        self.app = build_app(paris(2026, 12, 9, 7, 38))
+        self.app.admin = AdminService(None, self.app.reconfigure, lambda: self.calls.append("restart"),
+                                      lambda: self.calls.append("kiosk"))
+
+    def test_read_only_flag(self):
+        _, _, body = self.app.handle("GET", "/api/admin", client="192.168.1.30")
+        self.assertTrue(json.loads(body)["system"]["read_only"])
+        _, _, body = self.app.handle("GET", "/api/admin", client="127.0.0.1")
+        self.assertFalse(json.loads(body)["system"]["read_only"])
+
+    def test_writes_refused(self):
+        for path in ("/api/admin/settings", "/api/admin/restart", "/api/admin/close-kiosk",
+                     "/api/admin/update/check", "/api/admin/update/install"):
+            status, _, body = self.app.handle("POST", path, b'{"changes": {"general.show_seconds": false}}',
+                                              "application/json", host="192.168.1.20:8080",
+                                              client="192.168.1.30")
+            self.assertEqual(status, 403, path)
+            self.assertIn("écran du Pi", json.loads(body)["error"])
+        self.assertTrue(self.app.config.general.show_seconds)
+        self.assertEqual(self.calls, [])
+
+    def test_local_writes_accepted(self):
+        status, _, _ = self.app.handle("POST", "/api/admin/restart", b"{}", "application/json", client="::1")
+        self.assertEqual((status, self.calls), (200, ["restart"]))
+
+    def test_refresh_still_allowed_remotely(self):
+        status, _, _ = self.app.handle("POST", "/api/refresh", b"{}", "application/json",
+                                       host="192.168.1.20:8080", client="192.168.1.30")
+        self.assertEqual(status, 200)
 
 
 if __name__ == "__main__":

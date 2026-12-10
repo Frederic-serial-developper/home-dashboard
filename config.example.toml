@@ -10,6 +10,7 @@ port = 8080
 timezone = "Europe/Paris"
 show_seconds = true        # secondes en petit à côté de l'heure
 hide_cursor = true         # masque le pointeur de la souris
+# allowed_hosts = ["ecran.maison"]  # autres noms DNS acceptés pour l'admin (localhost, nom du Pi et IP le sont déjà)
 
 [prim]
 # Clé gratuite : https://prim.iledefrance-mobilites.fr  (Mon compte > Mes jetons)

@@ -48,6 +48,9 @@ class GeneralConfig:
     timezone: str = "Europe/Paris"
     show_seconds: bool = True
     hide_cursor: bool = True
+    #: Noms d'hôte acceptés en plus de localhost, du nom du Pi et des adresses IP
+    #: (ex. un nom DNS du réseau local) pour l'admin et les actions (en-tête ``Host``).
+    allowed_hosts: Tuple[str, ...] = ()
 
     @property
     def tz(self) -> ZoneInfo:
@@ -214,7 +217,7 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
 
 
 def _parse_general(t: "_Table") -> GeneralConfig:
-    t.only(["host", "port", "timezone", "show_seconds", "hide_cursor"])
+    t.only(["host", "port", "timezone", "show_seconds", "hide_cursor", "allowed_hosts"])
     default = GeneralConfig()
     port = t.integer("port", default.port, minimum=1, maximum=65535)
     timezone = t.string("timezone", default.timezone)
@@ -222,12 +225,16 @@ def _parse_general(t: "_Table") -> GeneralConfig:
         ZoneInfo(timezone)
     except (ZoneInfoNotFoundError, ValueError) as exc:
         raise ConfigError(f"{t.where('timezone')} : fuseau horaire inconnu « {timezone} »") from exc
+    hosts = t.get("allowed_hosts", [])
+    if not isinstance(hosts, list) or not all(isinstance(h, str) and h.strip() for h in hosts):
+        raise ConfigError(f"{t.where('allowed_hosts')} : liste de noms attendue, ex. [\"ecran.maison\"]")
     return GeneralConfig(
         host=t.string("host", default.host),
         port=port,
         timezone=timezone,
         show_seconds=t.boolean("show_seconds", default.show_seconds),
         hide_cursor=t.boolean("hide_cursor", default.hide_cursor),
+        allowed_hosts=tuple(h.strip().lower() for h in hosts),
     )
 
 

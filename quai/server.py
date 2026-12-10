@@ -6,6 +6,7 @@ services et sérialise leurs réponses en JSON.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import mimetypes
@@ -50,6 +51,52 @@ Response = Tuple[int, Dict[str, str], bytes]
 ADMIN_POSTS = ("/api/admin/settings", "/api/admin/restart", "/api/admin/close-kiosk",
                "/api/admin/update/check", "/api/admin/update/install")
 
+MSG_LOCAL_ONLY = "Modification possible seulement depuis l'écran du Pi"
+
+
+def host_name(host_header: str) -> str:
+    """Nom d'hôte d'un en-tête ``Host``, sans le port ni les crochets IPv6, en minuscules."""
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]", 1)[0]
+    if host.count(":") == 1:
+        host = host.split(":", 1)[0]
+    return host.rstrip(".")
+
+
+def is_ip(name: str) -> bool:
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return False
+    return True
+
+
+def is_loopback(client: str) -> bool:
+    """Vrai si l'adresse du client est celle de la machine elle-même (127.0.0.1, ::1…)."""
+    try:
+        address = ipaddress.ip_address(client)
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return (mapped or address).is_loopback
+
+
+def host_allowed(host_header: str, extra: Tuple[str, ...] = (), hostname: Optional[str] = None) -> bool:
+    """Vrai si l'en-tête ``Host`` désigne bien ce serveur.
+
+    Acceptés : ``localhost``, toute adresse IP, le nom de la machine (avec ou sans
+    ``.local``) et les noms de ``general.allowed_hosts``. Un nom inconnu signale une
+    page d'un autre site qui a fait pointer son domaine vers le Pi (« DNS rebinding »).
+    Absent (HTTP/1.0) : accepté, les navigateurs l'envoient toujours.
+    """
+    name = host_name(host_header)
+    if not name or is_ip(name):
+        return True
+    machine = (hostname if hostname is not None else socket.gethostname()).lower().removesuffix(".local")
+    known = {"localhost", machine, f"{machine}.local", *extra}
+    return name in known or name.endswith(".localhost")
+
 
 @dataclass
 class QuaiApp:
@@ -76,12 +123,21 @@ class QuaiApp:
         self.transport.reconfigure(config)
         self.weather.reconfigure(config)
 
-    def handle(self, method: str, raw_path: str, body: bytes = b"", content_type: str = "") -> Response:
-        """Point d'entrée unique, indépendant de ``http.server`` (facile à tester)."""
+    def handle(self, method: str, raw_path: str, body: bytes = b"", content_type: str = "",
+               host: str = "localhost", client: str = "127.0.0.1") -> Response:
+        """Point d'entrée unique, indépendant de ``http.server`` (facile à tester).
+
+        :param host: en-tête ``Host`` de la requête.
+        :param client: adresse IP de l'appareil qui fait la requête.
+        """
         parts = urlsplit(raw_path)
         path = parts.path
+        sensitive = path.startswith("/api/admin") or (path.startswith("/api/") and method == "POST")
+        if sensitive and not host_allowed(host, self.config.general.allowed_hosts):
+            log.warning("Requête refusée : en-tête Host inconnu « %s » (%s %s)", host, method, path)
+            return _json({"error": "hôte inconnu"}, HTTPStatus.FORBIDDEN)
         if path.startswith("/api/admin"):
-            return self._admin_route(method, path, body, content_type)
+            return self._admin_route(method, path, body, content_type, is_loopback(client))
         if path.startswith("/api/"):
             # ``?slot=Soir`` : aperçu d'une plage hors de ses horaires.
             preview = (parse_qs(parts.query).get("slot") or [None])[0]
@@ -109,13 +165,16 @@ class QuaiApp:
 
     # ───────────── Admin ─────────────
 
-    def _admin_route(self, method: str, path: str, body: bytes, content_type: str) -> Response:
+    def _admin_route(self, method: str, path: str, body: bytes, content_type: str, local: bool) -> Response:
         if self.admin is None:
             return _json({"error": "admin indisponible"}, HTTPStatus.NOT_FOUND)
         if (method, path) == ("GET", "/api/admin"):
-            return _json(self.api_admin())
+            return _json(self.api_admin(read_only=not local))
         if method != "POST" or path not in ADMIN_POSTS:
             return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
+        # Depuis un autre appareil, l'admin se consulte mais ne modifie rien.
+        if not local:
+            return _json({"error": MSG_LOCAL_ONLY}, HTTPStatus.FORBIDDEN)
         # Exiger du JSON bloque les envois depuis une autre page web (pas de requête
         # « simple » possible en application/json sans accord du serveur).
         if not content_type.lower().startswith("application/json"):
@@ -146,8 +205,11 @@ class QuaiApp:
             log.exception("Erreur sur %s %s", method, path)
             return _json({"error": "erreur interne"}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
-    def api_admin(self) -> Dict[str, Any]:
-        """Réglages, état des sources et informations système pour l'admin."""
+    def api_admin(self, read_only: bool = False) -> Dict[str, Any]:
+        """Réglages, état des sources et informations système pour l'admin.
+
+        :param read_only: vrai si la page est ouverte depuis un autre appareil que le Pi.
+        """
         c = self.config
         assert self.admin is not None
         return {
@@ -166,6 +228,7 @@ class QuaiApp:
                 "can_update": self.admin.updater is not None,
                 "commit": self.admin.updater.current() if self.admin.updater else None,
                 "deploy_pending": self.admin.updater.deploy_pending() if self.admin.updater else False,
+                "read_only": read_only,
             },
         }
 
@@ -248,7 +311,9 @@ def make_handler(app: QuaiApp) -> type:
 
         def _respond(self, method: str, request_body: bytes = b"") -> None:
             content_type = self.headers.get("Content-Type") or ""
-            status, headers, body = app.handle(method, self.path, request_body, content_type)
+            status, headers, body = app.handle(method, self.path, request_body, content_type,
+                                               host=self.headers.get("Host") or "",
+                                               client=self.client_address[0])
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)

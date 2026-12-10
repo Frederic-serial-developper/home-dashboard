@@ -699,7 +699,9 @@ body.admin-open .admin { opacity: 1; transform: none; }
 }
 .adm-row--toggle:active { background: var(--card-press); }
 .adm-row--stack { flex-direction: column; align-items: stretch; gap: 0.5rem; padding: 0.7rem 0.9rem; }
-.adm-row.is-disabled { opacity: 0.4; }
+.adm-row.is-disabled,
+.adm-row--toggle:disabled,
+.adm-seg:disabled { opacity: 0.4; }
 .adm-row__text { display: flex; flex-direction: column; gap: 0.15rem; flex: 1; min-width: 0; }
 .adm-row__text b { font-weight: 500; }
 .adm-row__text small { font-size: var(--fs-small); color: var(--text-2); }

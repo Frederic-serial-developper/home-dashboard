@@ -62,6 +62,11 @@ class ValidConfigTest(unittest.TestCase):
         self.assertIn("preview.slot", str(ctx.exception))
         self.assertIn("Matin, Soir", str(ctx.exception))
 
+    def test_allowed_hosts(self):
+        self.assertEqual(make_config().general.allowed_hosts, ())
+        c = make_config(general={"allowed_hosts": [" Ecran.Maison ", "quai.lan"]})
+        self.assertEqual(c.general.allowed_hosts, ("ecran.maison", "quai.lan"))
+
     def test_days(self):
         data = _with(["slots", 0, "days"], ["lun", "Mardi", "ven"])
         c = parse_config(data, environ={})
@@ -128,6 +133,8 @@ class InvalidConfigTest(unittest.TestCase):
         self.assertConfigError(_with(["weather", "latitude"], 120), "weather.latitude")
         self.assertConfigError(_with(["general", "timezone"], "Mars/Olympus"), "fuseau")
         self.assertConfigError(_with(["slots", 0, "panels"], []), "au moins une carte")
+        self.assertConfigError(_with(["general", "allowed_hosts"], "ecran.maison"), "general.allowed_hosts")
+        self.assertConfigError(_with(["general", "allowed_hosts"], [""]), "general.allowed_hosts")
         self.assertConfigError(_with(["slots", 0, "panels", 0, "destination_match"], [""]), "mots-clés")
 
     def test_refresh_lower_bound_protects_quota(self):
