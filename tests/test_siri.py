@@ -3,6 +3,7 @@
 Heure de référence : mercredi 9 décembre 2026, 07:38:10 à Paris (06:38:10 UTC).
 """
 
+import copy
 import unittest
 from datetime import datetime, timezone
 
@@ -118,10 +119,32 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(len(result.departures), 1)
         self.assertEqual(result.departures[0].status, "on_time")
 
-    def test_fallback_when_line_ref_unknown(self):
+    def test_unknown_line_shows_no_other_line(self):
+        # Ligne absente de la réponse (interrompue, ou line_ref erroné) : on n'affiche
+        # pas les trains des autres lignes qui vont au même endroit.
         result = departures(line="C99999", match=("Montparnasse",))
+        self.assertTrue(result.line_filter_applied)
+        self.assertFalse(result.line_seen)
+        self.assertEqual(result.departures, [])
+
+    def test_line_interrupted_with_empty_destination_filter(self):
+        result = departures(line="C99999", match=())
+        self.assertEqual(result.departures, [])
+
+    def test_fallback_when_no_line_codes(self):
+        # Réponse sans aucun code de ligne (format changé) : repli sur la destination.
+        payload = copy.deepcopy(load_fixture("stop_monitoring_la_verriere.json"))
+        for delivery in payload["Siri"]["ServiceDelivery"]["StopMonitoringDelivery"]:
+            for visit in delivery["MonitoredStopVisit"]:
+                visit["MonitoredVehicleJourney"].pop("LineRef", None)
+        result = departures(payload, line=N, match=("Montparnasse",))
         self.assertFalse(result.line_filter_applied)
+        self.assertTrue(result.line_seen)
         self.assertEqual(len(result.departures), 3)
+
+    def test_line_seen(self):
+        result = departures()
+        self.assertTrue(result.line_filter_applied and result.line_seen)
 
     def test_empty_response(self):
         payload = {"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": [{"MonitoredStopVisit": []}]}}}
@@ -140,6 +163,21 @@ class ParseTest(unittest.TestCase):
         with self.assertRaises(SiriError) as ctx:
             stop_visits(payload)
         self.assertIn("Unknown MonitoringRef", str(ctx.exception))
+
+    def test_error_condition_in_unexpected_shapes(self):
+        for condition, expected in (("Panne", "Panne"), ({"ErrorInformation": "x"}, "erreur inconnue"),
+                                    ({"ErrorText": {"value": "Quota"}}, "Quota"), (["Liste"], "Liste")):
+            payload = {"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": [
+                {"Status": "false", "ErrorCondition": condition}]}}}
+            with self.assertRaises(SiriError, msg=condition) as ctx:
+                stop_visits(payload)
+            self.assertIn(expected, str(ctx.exception))
+
+    def test_unexpected_visit_shapes_ignored(self):
+        payload = {"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": [{"MonitoredStopVisit": [
+            {"MonitoredVehicleJourney": "x"},
+            {"MonitoredVehicleJourney": {"MonitoredCall": ["x"], "FramedVehicleJourneyRef": "y"}}]}]}}}
+        self.assertEqual(all_departures(payload), [])
 
     def test_visit_without_time_ignored(self):
         payload = {"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": [{"MonitoredStopVisit": [

@@ -156,7 +156,7 @@ L'API renvoie tous les trains passant par la gare. Le serveur ne garde que ceux 
 1. appartiennent à la bonne ligne (identifiant IDFM de la ligne, ex. `C01741`) ;
 2. ont une destination qui contient l'un des mots-clés configurés (ex. `Défense`), comparaison sans accents ni majuscules.
 
-Si aucun train de la réponse ne porte l'identifiant de ligne attendu (identifiant erroné ou format modifié par IDFM), le filtre par ligne est ignoré et seul le filtre par destination s'applique, avec un avertissement dans les journaux.
+Si aucun train de la réponse ne porte de code de ligne (format modifié par IDFM), le filtre par ligne est ignoré et seul le filtre par destination s'applique, avec un avertissement dans les journaux. Si la réponse contient d'autres lignes mais aucun train de la ligne attendue (ligne interrompue, ou identifiant erroné), la carte n'affiche aucun départ : jamais les trains d'une autre ligne. Un avertissement est écrit dans les journaux et `--check` le signale.
 
 ### 3.4 Disposition selon le contexte
 
@@ -599,7 +599,7 @@ Lancement : `python3 -m unittest discover -s tests -v`
 |--------|-----------|
 | `config` | Fichier valide ; valeurs par défaut ; heure invalide ; ligne inconnue dans une plage ; couleur invalide ; clé API par variable d'environnement |
 | `schedule` | Avant / pendant / après une plage ; bornes exactes (06:00 inclus, 10:00 exclu) ; plage passant minuit ; filtre par jour ; chevauchement ; calcul de la prochaine plage (même jour, lendemain, après le week-end) ; plage forcée |
-| `siri` | Lecture d'une réponse réelle enregistrée ; filtre ligne + destination ; comparaison sans accents ; repli si l'identifiant de ligne est absent ; calcul du retard ; train supprimé ; voie absente ; départs passés écartés ; tri et limite ; réponse vide ou malformée |
+| `siri` | Lecture d'une réponse réelle enregistrée ; filtre ligne + destination ; comparaison sans accents ; repli si la réponse n'a aucun code de ligne, aucun train d'une autre ligne si la ligne attendue est absente ; calcul du retard ; train supprimé ; voie absente ; départs passés écartés ; tri et limite ; réponse vide ou malformée |
 | `traffic` | Perturbation active ; perturbation future ignorée ; niveau `disrupted` / `info` / `normal` ; suppression du HTML ; dédoublonnage ; filtre retards / suppressions |
 | `weather` | Lecture d'une réponse Open-Meteo ; correspondance de tous les codes météo ; icônes jour/nuit ; découpage des 6 prochaines heures à partir de l'heure courante |
 | `cache` | Valeur fraîche ; expiration ; conservation de la dernière valeur si erreur |
@@ -666,5 +666,5 @@ Points à confirmer avant de coder :
 
 Points techniques à vérifier sur le Pi (impossibles à tester d'ici) :
 
-- Les identifiants IDFM des lignes U (`C01741`) et N (`C01736`) : le repli par destination couvre une éventuelle erreur, et `--check` permettra de corriger.
+- Les identifiants IDFM des lignes U (`C01741`) et N (`C01736`) : une erreur donne une carte vide, signalée dans les journaux et par `--check`, qui permettra de corriger.
 - Les identifiants de zone d'arrêt des trois gares : obtenus automatiquement ou via `--find`.

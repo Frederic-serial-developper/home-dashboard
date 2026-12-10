@@ -69,8 +69,11 @@ class ParseResult:
     """Résultat du filtrage d'une réponse pour une carte."""
 
     departures: List[Departure] = field(default_factory=list)
-    #: Faux si aucun train ne portait l'identifiant de ligne attendu (repli sur la destination).
+    #: Faux si aucun train de la réponse ne portait de code de ligne (repli sur la destination).
     line_filter_applied: bool = True
+    #: Faux si la réponse contient des trains d'autres lignes mais aucun de la ligne
+    #: attendue (ligne interrompue à cette heure, ou ``line_ref`` erroné).
+    line_seen: bool = True
 
 
 # ─────────────────────────── Outils de lecture ───────────────────────────
@@ -145,16 +148,28 @@ def stop_visits(payload: Any) -> List[Dict[str, Any]]:
         visits.extend(v for v in delivery.get("MonitoredStopVisit") or [] if isinstance(v, dict))
         condition = delivery.get("ErrorCondition")
         if condition:
-            errors.append(_text(condition.get("ErrorInformation", {}).get("ErrorText"))
-                          or _text(condition.get("ErrorText")) or "erreur inconnue")
+            errors.append(_error_text(condition))
     if not visits and errors:
         raise SiriError(f"Erreur du service : {errors[0]}")
     return visits
 
 
+def _error_text(condition: Any) -> str:
+    """Texte d'un ``ErrorCondition`` SIRI, quelle que soit sa forme."""
+    if isinstance(condition, dict):
+        info = condition.get("ErrorInformation")
+        text = _text(info.get("ErrorText")) if isinstance(info, dict) else None
+        return text or _text(condition.get("ErrorText")) or _text(condition) or "erreur inconnue"
+    return _text(condition) or "erreur inconnue"
+
+
+def _dict(node: Any) -> Dict[str, Any]:
+    return node if isinstance(node, dict) else {}
+
+
 def _visit_to_departure(visit: Dict[str, Any]) -> Optional[Departure]:
-    journey = visit.get("MonitoredVehicleJourney") or {}
-    call = journey.get("MonitoredCall") or {}
+    journey = _dict(visit.get("MonitoredVehicleJourney"))
+    call = _dict(journey.get("MonitoredCall"))
     # Un train qui termine ici n'a pas d'heure de départ : on se rabat sur l'arrivée.
     aimed = parse_datetime(call.get("AimedDepartureTime")) or parse_datetime(call.get("AimedArrivalTime"))
     expected = (parse_datetime(call.get("ExpectedDepartureTime"))
@@ -175,7 +190,7 @@ def _visit_to_departure(visit: Dict[str, Any]) -> Optional[Departure]:
     platform = _text(call.get("DeparturePlatformName")) or _text(call.get("ArrivalPlatformName"))
     mission = _text(journey.get("JourneyNote")) or None
     ident = (_text(visit.get("ItemIdentifier"))
-             or _text((journey.get("FramedVehicleJourneyRef") or {}).get("DatedVehicleJourneyRef"))
+             or _text(_dict(journey.get("FramedVehicleJourneyRef")).get("DatedVehicleJourneyRef"))
              or f"{extract_line_code(_text(journey.get('LineRef')))}-{(aimed or expected).isoformat()}")
     return Departure(
         id=ident,
@@ -223,16 +238,18 @@ def filter_departures(
 ) -> ParseResult:
     """Garde les départs de la bonne ligne et direction, à venir, triés par heure.
 
-    - Si aucun départ ne porte ``line_code`` (identifiant erroné ou format changé),
-      le filtre de ligne est ignoré (``line_filter_applied = False``).
+    - Si aucun départ ne porte de code de ligne (format de la réponse changé), le
+      filtre de ligne est ignoré (``line_filter_applied = False``) : seule la
+      destination compte. Si d'autres lignes sont présentes mais pas celle-ci
+      (ligne interrompue, ``line_ref`` erroné), aucun départ n'est gardé
+      (``line_seen = False``) : on n'affiche jamais les trains d'une autre ligne.
     - Un départ disparaît ``past_tolerance_s`` secondes après son heure
       (heure prévue pour un train supprimé).
     """
     candidates = list(departures)
-    codes = {d.line_code for d in candidates}
-    apply_line = bool(line_code) and line_code in codes
-    if line_code and not apply_line and not candidates:
-        apply_line = True  # réponse vide : rien à signaler
+    codes = {d.line_code for d in candidates} - {None}
+    apply_line = bool(line_code) and (bool(codes) or not candidates)
+    line_seen = not line_code or not codes or line_code in codes
     threshold = now - timedelta(seconds=past_tolerance_s)
 
     kept: Dict[str, Departure] = {}
@@ -247,7 +264,7 @@ def filter_departures(
         kept.setdefault(dep.id, dep)
 
     ordered = sorted(kept.values(), key=_sort_key)
-    return ParseResult(ordered[:limit], line_filter_applied=apply_line)
+    return ParseResult(ordered[:limit], line_filter_applied=apply_line, line_seen=line_seen)
 
 
 def _sort_key(dep: Departure) -> datetime:

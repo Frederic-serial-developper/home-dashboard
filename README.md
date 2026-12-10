@@ -336,7 +336,7 @@ Si une version installée ainsi ne démarre plus, l'ancien commit est noté dans
 | « Erreur de configuration » dans les journaux | Corriger le champ indiqué dans `config.toml`, puis `sudo systemctl restart quai` |
 | Cartes « Clé API PRIM manquante » | Renseigner `api_key`, puis redémarrer le service |
 | Une carte reste vide alors que des trains circulent | `python3 -m quai --check`, puis ajuster `destination_match` ou `line_ref` |
-| Avertissement « filtre par destination seul » dans les journaux | L'identifiant de ligne (`line_ref`) ne correspond à aucun train reçu ; vérifier avec `--check` |
+| Avertissement « Aucun train de la ligne … » dans les journaux, carte vide | Aucun train de cette ligne dans la réponse : ligne interrompue, ou identifiant de ligne (`line_ref`) erroné ; vérifier avec `--check` |
 | Gare introuvable | `python3 -m quai --find "Nom"` et recopier l'identifiant dans `stop_area_id` |
 | L'écran se met en veille | `sudo raspi-config nonint do_blanking 1`, puis redémarrer |
 | Afficher les trains en dehors des plages pour tester | `python3 -m quai --force-slot Matin` (après `sudo systemctl stop quai`) |

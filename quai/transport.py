@@ -203,13 +203,17 @@ class TransportService:
             now=now,
             limit=DETAIL_LIMIT,
         )
-        if not parsed.line_filter_applied and (stop_id, line.line_ref) not in self._warned:
+        if (not parsed.line_filter_applied or not parsed.line_seen) and (stop_id, line.line_ref) not in self._warned:
             self._warned.add((stop_id, line.line_ref))
-            log.warning(
-                "Aucun train de la ligne %s (%s) à %s : filtre par destination seul. "
-                "Vérifiez line_ref avec « python3 -m quai --check ».",
-                line.id, line.line_ref, panel.station,
-            )
+            if not parsed.line_filter_applied:
+                log.warning("Aucun code de ligne dans la réponse pour %s : filtre par destination seul.",
+                            panel.station)
+            else:
+                log.warning(
+                    "Aucun train de la ligne %s (%s) à %s pour l'instant (ligne interrompue, ou line_ref "
+                    "erroné : vérifiez avec « python3 -m quai --check »).",
+                    line.id, line.line_ref, panel.station,
+                )
         data.update(
             departures=[d.to_dict(self._config.tz) for d in parsed.departures],
             stale=result.stale,
@@ -276,7 +280,7 @@ def check_report(config: Config, fetch: FetchJson, resolver: StopResolver, now: 
             payload = fetch(stop_monitoring_url(config.prim.base_url, stop_id),
                             {"apikey": config.prim.api_key}, 8.0)
             departures = all_departures(payload)
-        except (HttpError, SiriError) as exc:
+        except (HttpError, SiriError, ValueError) as exc:
             out.append(f"  ✗ {describe_error(exc)} ({exc})")
             continue
         out.append(f"  {len(departures)} passage(s) reçu(s) :")
@@ -288,7 +292,12 @@ def check_report(config: Config, fetch: FetchJson, resolver: StopResolver, now: 
             line = config.lines[panel.line]
             parsed = filter_departures(departures, line_code=line.line_ref,
                                        destination_match=panel.destination_match, now=now, limit=99)
-            flag = "" if parsed.line_filter_applied else "  ⚠ identifiant de ligne absent : filtre par destination seul"
+            if not parsed.line_filter_applied:
+                flag = "  ⚠ aucun code de ligne dans la réponse : filtre par destination seul"
+            elif not parsed.line_seen:
+                flag = "  ⚠ aucun train de cette ligne dans la réponse : line_ref à vérifier"
+            else:
+                flag = ""
             out.append(f"  [{slot_name}] ligne {line.id} vers {panel.direction} : "
                        f"{len(parsed.departures)} départ(s) retenu(s){flag}")
     return "\n".join(out)

@@ -184,6 +184,24 @@ class ActiveSlotTest(unittest.TestCase):
         self.assertIn("departures:43147", health)
         self.assertIsNotNone(health["departures:43147"]["last_success"])
 
+    def test_interrupted_line_shows_no_other_line(self):
+        # Ligne U absente de la réponse, ligne N présente : la carte U reste vide, même si
+        # un train N allait vers la même destination.
+        fixture = load_fixture("stop_monitoring_la_verriere.json")
+        for delivery in fixture["Siri"]["ServiceDelivery"]["StopMonitoringDelivery"]:
+            delivery["MonitoredStopVisit"] = [
+                v for v in delivery["MonitoredStopVisit"]
+                if "C01741" not in str(v["MonitoredVehicleJourney"].get("LineRef"))]
+            for visit in delivery["MonitoredStopVisit"]:
+                visit["MonitoredVehicleJourney"]["DestinationName"] = [{"value": "La Défense"}]
+        fetch = FakeFetch({**routes(), "stop-monitoring": fixture})
+        svc, _, _ = service(fetch=fetch)
+        u, n = svc.snapshot()["panels"]
+        self.assertEqual(u["departures"], [])
+        self.assertIsNone(u["error"])
+        report = check_report(make_config(), fetch, StopResolver(None, fetch), MORNING)
+        self.assertIn("[Matin] ligne U vers La Défense : 0 départ(s) retenu(s)  ⚠ aucun train de cette ligne", report)
+
     def test_check_report(self):
         fetch = FakeFetch(routes())
         report = check_report(make_config(), fetch, StopResolver(None, fetch), MORNING)
