@@ -440,7 +440,7 @@ tools/           captures d'écran automatiques
 | `GET /api/weather` | Météo actuelle, heures et jours à venir |
 | `GET /api/transport` | Plage active, cartes et départs (ou prochaine plage) ; `?slot=Soir` : affiche cette plage à la place de la plage normale (aperçu, changement de direction) |
 | `GET /api/health` | État du serveur et dernier succès de chaque source |
-| `POST /api/refresh` | Force le rafraîchissement de toutes les sources |
+| `POST /api/refresh` | Force le rafraîchissement de toutes les sources (corps JSON obligatoire, ex. `{}`) |
 | `GET /api/admin` | Réglages modifiables, état des sources, informations système |
 | `POST /api/admin/settings` | `{"changes": {"night_mode.start": "22:30", …}}` : applique et enregistre (JSON obligatoire) |
 | `POST /api/admin/restart` | Redémarre le serveur (même processus, mêmes options) |

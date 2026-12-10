@@ -161,7 +161,9 @@ async function forceRefresh() {
   state.refreshing = true;
   renderStatus();
   try {
-    await fetch('api/refresh', { method: 'POST', cache: 'no-store' });
+    await fetch('api/refresh', {
+      method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
   } catch { /* le statut affichera « Hors ligne » */ }
   await Promise.all([loadWeather(), loadTransport()]);
   state.refreshing = false;

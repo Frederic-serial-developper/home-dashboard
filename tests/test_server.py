@@ -1,6 +1,7 @@
 """Tests du serveur HTTP en mode démo (vraies requêtes sur un port local)."""
 
 import json
+import socket
 import threading
 import unittest
 import urllib.error
@@ -11,7 +12,7 @@ from helpers import make_config, paris
 
 from quai.demo import DEMO_API_KEY, make_demo_fetch
 from quai.admin import AdminService
-from quai.server import QuaiApp, create_server, host_allowed, host_name, is_loopback
+from quai.server import MAX_BODY, QuaiApp, check_content_length, create_server, host_allowed, host_name, is_loopback
 from quai.stops import StopResolver
 from quai.transport import TransportService
 from quai.weather import WeatherService
@@ -43,9 +44,11 @@ class ServerTest(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def request(self, path, method="GET", headers=None):
-        req = urllib.request.Request(self.base + path, method=method, data=b"" if method == "POST" else None,
-                                     headers=headers or {})
+    def request(self, path, method="GET", headers=None, data=None):
+        if method == "POST" and data is None:
+            data = b"{}"
+            headers = {"Content-Type": "application/json", **(headers or {})}
+        req = urllib.request.Request(self.base + path, method=method, data=data, headers=headers or {})
         try:
             with urllib.request.urlopen(req, timeout=5) as resp:
                 return resp.status, dict(resp.headers), resp.read()
@@ -95,6 +98,55 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(health["demo"])
         self.assertEqual(self.get_json("/api/refresh", "POST"), {"ok": True})
 
+    def test_refresh_requires_json(self):
+        # Un formulaire d'une autre page web ne peut pas forcer les rafraîchissements (quota PRIM).
+        for content_type in ("text/plain", "application/x-www-form-urlencoded"):
+            status, _, _ = self.request("/api/refresh", "POST", {"Content-Type": content_type}, b"x")
+            self.assertEqual(status, 415, content_type)
+
+    def test_head_on_api(self):
+        status, headers, body = self.request("/api/health", "HEAD")
+        self.assertEqual((status, body), (200, b""))
+        self.assertEqual(headers["Content-Type"], "application/json; charset=utf-8")
+        self.assertGreater(int(headers["Content-Length"]), 0)
+        self.assertEqual(self.request("/api/refresh", "HEAD")[0], 404)
+
+    def test_admin_trailing_slash_redirects(self):
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        self.assertEqual(app.handle("GET", "/admin")[0], 200)
+        status, headers, _ = app.handle("GET", "/admin/")
+        self.assertEqual((status, headers["Location"]), (301, "/admin"))
+        status, headers, _ = app.handle("GET", "/admin/?sheet=weather")
+        self.assertEqual((status, headers["Location"]), (301, "/admin?sheet=weather"))
+        self.assertEqual(app.handle("GET", "/admin/css/style.css")[0], 404)
+
+    def raw(self, request: bytes) -> bytes:
+        """Envoie une requête brute ; renvoie tout ce que le serveur répond avant de fermer."""
+        with socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=5) as sock:
+            sock.sendall(request)
+            chunks = []
+            while True:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    return b"".join(chunks)
+                chunks.append(chunk)
+
+    def test_bad_content_length(self):
+        # Avant : « -1 » bloquait le thread en attente d'un corps sans fin.
+        for value, code in ((b"-1", b"400"), (b"abc", b"400"), (b"\xc2\xb2", b"400"),
+                            (str(MAX_BODY + 1).encode(), b"413")):
+            reply = self.raw(b"POST /api/refresh HTTP/1.1\r\nHost: localhost\r\n"
+                             b"Content-Type: application/json\r\nContent-Length: " + value + b"\r\n\r\n")
+            self.assertTrue(reply.startswith(b"HTTP/1.1 " + code), (value, reply[:40]))
+
+    def test_keep_alive_after_post(self):
+        body = b'{}'
+        post = (b"POST /api/refresh HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                b"Content-Length: 2\r\n\r\n" + body)
+        get = b"GET /api/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        reply = self.raw(post + get)
+        self.assertEqual(reply.count(b"HTTP/1.1 200"), 2)
+
     def test_static_files(self):
         status, headers, body = self.request("/")
         self.assertEqual(status, 200)
@@ -141,6 +193,16 @@ class AmbianceTest(unittest.TestCase):
         status, _, body = app.handle("GET", "/api/weather")
         self.assertEqual(status, 500)
         self.assertIn("erreur", json.loads(body)["error"])
+
+
+class ContentLengthTest(unittest.TestCase):
+    def test_check_content_length(self):
+        self.assertEqual(check_content_length(None), (0, None))
+        self.assertEqual(check_content_length(" 12 "), (12, None))
+        self.assertEqual(check_content_length(str(MAX_BODY)), (MAX_BODY, None))
+        self.assertEqual(check_content_length(str(MAX_BODY + 1))[1], 413)
+        for value in ("-1", "abc", "1.5", "²", "1 2"):
+            self.assertEqual(check_content_length(value)[1], 400, value)
 
 
 class HostCheckTest(unittest.TestCase):

@@ -11,6 +11,7 @@ import json
 import logging
 import mimetypes
 import platform
+import re
 import socket
 import time
 from dataclasses import dataclass, field
@@ -45,6 +46,9 @@ _CONTENT_TYPES = {
 }
 
 Response = Tuple[int, Dict[str, str], bytes]
+
+#: Taille maximale du corps d'une requête POST (les réglages tiennent en quelques centaines d'octets).
+MAX_BODY = 65536
 
 
 #: Routes ``POST`` de l'admin (toutes en JSON).
@@ -139,6 +143,9 @@ class QuaiApp:
         if path.startswith("/api/admin"):
             return self._admin_route(method, path, body, content_type, is_loopback(client))
         if path.startswith("/api/"):
+            if method == "POST" and not _is_json(content_type):
+                # Comme pour l'admin : pas de requête « simple » possible depuis une autre page web.
+                return _json({"error": "JSON attendu"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
             # ``?slot=Soir`` : aperçu d'une plage hors de ses horaires.
             preview = (parse_qs(parts.query).get("slot") or [None])[0]
             routes: Dict[Tuple[str, str], Callable[[], Any]] = {
@@ -148,7 +155,7 @@ class QuaiApp:
                 ("GET", "/api/health"): self.api_health,
                 ("POST", "/api/refresh"): self.api_refresh,
             }
-            handler = routes.get((method, path))
+            handler = routes.get(("GET" if method == "HEAD" else method, path))
             if handler is None:
                 return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
             try:
@@ -158,9 +165,12 @@ class QuaiApp:
                 return _json({"error": "erreur interne"}, HTTPStatus.INTERNAL_SERVER_ERROR)
         if method not in ("GET", "HEAD"):
             return _json({"error": "méthode non autorisée"}, HTTPStatus.METHOD_NOT_ALLOWED)
-        if path.rstrip("/") == "/admin":
+        if path == "/admin":
             # Même page que le tableau de bord ; l'interface ouvre l'admin d'elle-même.
             return self.static("/index.html")
+        if path.rstrip("/") == "/admin":
+            # « /admin/ » : les adresses relatives de la page (css/, api/…) seraient fausses.
+            return _redirect("/admin" + (f"?{parts.query}" if parts.query else ""))
         return self.static(path)
 
     # ───────────── Admin ─────────────
@@ -177,7 +187,7 @@ class QuaiApp:
             return _json({"error": MSG_LOCAL_ONLY}, HTTPStatus.FORBIDDEN)
         # Exiger du JSON bloque les envois depuis une autre page web (pas de requête
         # « simple » possible en application/json sans accord du serveur).
-        if not content_type.lower().startswith("application/json"):
+        if not _is_json(content_type):
             return _json({"error": "JSON attendu"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
         try:
             data = json.loads(body.decode("utf-8") or "{}")
@@ -298,6 +308,28 @@ def _json(data: Any, status: int = HTTPStatus.OK) -> Response:
     return status, {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}, body
 
 
+def _is_json(content_type: str) -> bool:
+    return content_type.lower().startswith("application/json")
+
+
+def _redirect(location: str) -> Response:
+    return HTTPStatus.MOVED_PERMANENTLY, {"Location": location, "Content-Type": "text/plain; charset=utf-8"}, b""
+
+
+def check_content_length(value: Optional[str]) -> Tuple[int, Optional[HTTPStatus]]:
+    """Longueur annoncée du corps d'une requête, et le code d'erreur à renvoyer s'il y en a un.
+
+    Absente : 0. Pas un entier positif : 400. Plus de :data:`MAX_BODY` octets : 413.
+    """
+    text = (value or "0").strip()
+    if not re.fullmatch(r"[0-9]+", text):
+        return 0, HTTPStatus.BAD_REQUEST
+    length = int(text)
+    if length > MAX_BODY:
+        return 0, HTTPStatus.REQUEST_ENTITY_TOO_LARGE
+    return length, None
+
+
 def _not_found() -> Response:
     return HTTPStatus.NOT_FOUND, {"Content-Type": "text/plain; charset=utf-8"}, "Introuvable".encode("utf-8")
 
@@ -329,9 +361,13 @@ def make_handler(app: QuaiApp) -> type:
             self._respond("HEAD")
 
         def do_POST(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or 0)
-            request_body = self.rfile.read(min(length, 65536)) if length else b""
-            self._respond("POST", request_body)
+            length, error = check_content_length(self.headers.get("Content-Length"))
+            if error is not None:
+                # Le corps n'est pas lu : la connexion ne peut pas servir à une autre requête.
+                self.close_connection = True
+                self.send_error(error)
+                return
+            self._respond("POST", self.rfile.read(length) if length else b"")
 
         def log_message(self, fmt: str, *args: Any) -> None:
             log.debug("%s - %s", self.address_string(), fmt % args)
