@@ -95,7 +95,8 @@ def stop_monitoring(now: datetime) -> Dict[str, Any]:
 
 
 def line_reports(line_code: str, now: datetime) -> Dict[str, Any]:
-    """Info trafic : ligne N en « travaux » (info), ligne U normale, plus une perturbation future."""
+    """Info trafic : ligne N avec des retards et des travaux (info), ligne U normale,
+    plus une perturbation future. Avec ``traffic.only_delays``, seuls les retards s'affichent."""
     local = now.replace(tzinfo=None)
     fmt = "%Y%m%dT%H%M%S"
     future = {
@@ -108,7 +109,19 @@ def line_reports(line_code: str, now: datetime) -> Dict[str, Any]:
     disruptions = [future]
     if line_code == "C01736":
         disruptions.append({
-            "id": "demo-works", "status": "active",
+            "id": "demo-delays", "status": "active", "cause": "perturbation",
+            "severity": {"name": "perturbée", "effect": "OTHER_EFFECT"},
+            "application_periods": [{"begin": (local - timedelta(minutes=30)).strftime(fmt),
+                                     "end": (local + timedelta(hours=2)).strftime(fmt)}],
+            "messages": [
+                {"text": "Retards possibles entre Versailles et Rambouillet", "channel": {"types": ["title"]}},
+                {"text": "<p>En raison d'un incident de signalisation à Trappes, des retards "
+                         "de 10 à 15 minutes sont à prévoir.</p>",
+                 "channel": {"types": ["web"]}},
+            ],
+        })
+        disruptions.append({
+            "id": "demo-works", "status": "active", "cause": "travaux",
             "severity": {"name": "information", "effect": "OTHER_EFFECT"},
             "application_periods": [{"begin": (local - timedelta(days=1)).strftime(fmt),
                                      "end": (local + timedelta(days=10)).strftime(fmt)}],

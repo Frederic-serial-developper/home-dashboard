@@ -5,6 +5,7 @@ La réponse suit le format Navitia ::
     disruptions[]
         .id
         .status                  active | future | past
+        .cause                   ex. « perturbation », « travaux »
         .application_periods[]   {"begin": "20261209T050000", "end": "…"}  (heure locale)
         .severity.effect         NO_SERVICE | REDUCED_SERVICE | SIGNIFICANT_DELAYS | …
         .severity.name           ex. « bloquante », « perturbée », « information »
@@ -28,6 +29,26 @@ _RANK = {NORMAL: 0, INFO: 1, DISRUPTED: 2}
 DISRUPTED_EFFECTS = {"NO_SERVICE", "REDUCED_SERVICE", "SIGNIFICANT_DELAYS"}
 #: Mots qui, dans le nom de la gravité, signalent une perturbation forte.
 DISRUPTED_SEVERITY_WORDS = ("bloquant", "interrompu")
+
+#: Effets qui suffisent à classer un message comme retard ou suppression.
+DELAY_EFFECTS = DISRUPTED_EFFECTS
+#: Expressions (texte normalisé : minuscules, sans accents) qui signalent un
+#: retard ou une suppression dans le texte d'un message.
+DELAY_KEYWORDS = (
+    "retard",
+    "supprim",
+    "interromp",
+    "interruption",
+    "annul",
+    "ne circule pas",
+    "ne circulent pas",
+    "ne circulera pas",
+    "ne circuleront pas",
+    "trafic perturbe",
+    "trafic tres perturbe",
+)
+#: Causes ou catégories correspondant à des travaux programmés.
+WORKS_WORDS = ("travaux",)
 
 
 @dataclass(frozen=True)
@@ -120,6 +141,25 @@ def disruption_level(disruption: Dict[str, Any]) -> str:
     return INFO
 
 
+def is_delay_or_cancellation(disruption: Dict[str, Any]) -> bool:
+    """Vrai si la perturbation concerne des retards ou des suppressions de trains.
+
+    Gardée si son effet est une interruption, une réduction de service ou des
+    retards importants ; sinon, si elle n'est pas liée à des travaux et que
+    son texte parle de retard, de suppression ou d'interruption. Les données
+    IDFM renseignant souvent mal ``severity.effect``, le texte sert de filet.
+    """
+    severity = disruption.get("severity") or {}
+    if str(severity.get("effect", "")).upper() in DELAY_EFFECTS:
+        return True
+    context = normalize(f"{disruption.get('cause', '')} {disruption.get('category', '')}")
+    if any(word in context for word in WORKS_WORDS):
+        return False
+    text = normalize(" ".join(strip_html(str(m.get("text", "")))
+                              for m in disruption.get("messages") or [] if isinstance(m, dict)))
+    return any(keyword in text for keyword in DELAY_KEYWORDS)
+
+
 def _messages_by_channel(disruption: Dict[str, Any]) -> Tuple[str, str]:
     """Renvoie (titre, texte) à partir des messages de la perturbation."""
     title, text, fallback = "", "", ""
@@ -142,11 +182,13 @@ def _messages_by_channel(disruption: Dict[str, Any]) -> Tuple[str, str]:
     return title, text
 
 
-def parse_line_reports(payload: Any, now: datetime) -> TrafficReport:
+def parse_line_reports(payload: Any, now: datetime, only_delays: bool = False) -> TrafficReport:
     """Construit l'état du trafic à partir d'une réponse ``line_reports``.
 
     Les perturbations futures ou passées sont ignorées ; les messages identiques
     (même texte) ne sont affichés qu'une fois ; les plus graves viennent en premier.
+    Avec ``only_delays``, seuls les retards et suppressions sont gardés
+    (voir :func:`is_delay_or_cancellation`).
     """
     if not isinstance(payload, dict):
         raise ValueError("Réponse info trafic inattendue")
@@ -154,6 +196,8 @@ def parse_line_reports(payload: Any, now: datetime) -> TrafficReport:
     messages: List[TrafficMessage] = []
     for disruption in payload.get("disruptions") or []:
         if not isinstance(disruption, dict) or not is_active(disruption, now):
+            continue
+        if only_delays and not is_delay_or_cancellation(disruption):
             continue
         title, text = _messages_by_channel(disruption)
         key = normalize(text or title)

@@ -96,6 +96,14 @@ class RefreshConfig:
 
 
 @dataclass(frozen=True)
+class TrafficConfig:
+    """Choix des messages d'info trafic affichés."""
+
+    #: Ne garder que les retards et suppressions (travaux et informations ignorés).
+    only_delays: bool = True
+
+
+@dataclass(frozen=True)
 class LineConfig:
     """Une ligne de transport, réutilisable dans plusieurs plages."""
 
@@ -143,6 +151,7 @@ class Config:
     refresh: RefreshConfig = field(default_factory=RefreshConfig)
     lines: Mapping[str, LineConfig] = field(default_factory=dict)
     slots: Tuple[SlotConfig, ...] = ()
+    traffic: TrafficConfig = field(default_factory=TrafficConfig)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -178,16 +187,17 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
     """Construit une :class:`Config` à partir du contenu TOML déjà décodé."""
     env = os.environ if environ is None else environ
     root = _Table(data, "")
-    root.only(["general", "prim", "weather", "night_mode", "refresh", "lines", "slots"])
+    root.only(["general", "prim", "weather", "night_mode", "refresh", "traffic", "lines", "slots"])
 
     general = _parse_general(root.table("general"))
     prim = _parse_prim(root.table("prim"), env)
     weather = _parse_weather(root.table("weather"))
     night = _parse_night(root.table("night_mode"))
     refresh = _parse_refresh(root.table("refresh"))
+    traffic = _parse_traffic(root.table("traffic"))
     lines = _parse_lines(root.table("lines"))
     slots = _parse_slots(root.list_of_tables("slots"), lines)
-    return Config(general, prim, weather, night, refresh, lines, slots)
+    return Config(general, prim, weather, night, refresh, lines, slots, traffic)
 
 
 # ─────────────────────────── Sections ───────────────────────────
@@ -253,6 +263,11 @@ def _parse_refresh(t: "_Table") -> RefreshConfig:
         traffic_s=t.integer("traffic_s", default.traffic_s, minimum=60, maximum=3600),
         weather_s=t.integer("weather_s", default.weather_s, minimum=300, maximum=7200),
     )
+
+
+def _parse_traffic(t: "_Table") -> TrafficConfig:
+    t.only(["only_delays"])
+    return TrafficConfig(only_delays=t.boolean("only_delays", TrafficConfig().only_delays))
 
 
 def _parse_lines(t: "_Table") -> Dict[str, LineConfig]:

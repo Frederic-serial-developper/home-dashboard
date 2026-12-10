@@ -106,7 +106,7 @@ Une carte par ligne, empilées verticalement.
 - Gare de départ en petit : « depuis La Verrière ».
 - Indicateur d'état du trafic à droite :
   - point vert + « Trafic normal » ;
-  - point orange + « Info trafic » (travaux, information) ;
+  - point orange + « Info trafic » (retards, ou travaux et information si `only_delays = false`) ;
   - point rouge + « Perturbé » (trafic interrompu ou fortement perturbé).
 
 **Prochains départs** (3 sur la carte)
@@ -132,6 +132,9 @@ Une carte par ligne, empilées verticalement.
 **Sources** :
 - Prochains passages : API PRIM d'Île-de-France Mobilités « Prochains passages — requête unitaire » (`stop-monitoring`), interrogée par zone d'arrêt (`STIF:StopArea:SP:<ZdAId>:`), comme l'exige IDFM pour les données SNCF depuis le 13/03/2025.
 - Info trafic : API PRIM « Calculateur IDFM — Messages info trafic v2 » (`line_reports`).
+  Par défaut (`[traffic] only_delays = true`), seuls les messages de **retard ou de suppression** sont gardés :
+  effet `NO_SERVICE`, `REDUCED_SERVICE` ou `SIGNIFICANT_DELAYS`, ou, hors travaux (`cause` / `category`),
+  texte contenant « retard », « supprimé », « interrompu », « annulé », « ne circule pas »…
 - Une **clé API PRIM gratuite** est nécessaire (inscription sur prim.iledefrance-mobilites.fr).
 
 Fréquences de rafraîchissement : départs toutes les **30 s**, info trafic toutes les **2 min**.
@@ -482,6 +485,9 @@ enabled = true
 start = "23:00"
 end = "06:30"
 
+[traffic]
+only_delays = true       # seulement les retards et suppressions
+
 # ── Lignes : définies une fois, réutilisées dans les plages ──
 [lines.U]
 label = "Ligne U"
@@ -557,7 +563,7 @@ Lancement : `python3 -m unittest discover -s tests -v`
 | `config` | Fichier valide ; valeurs par défaut ; heure invalide ; ligne inconnue dans une plage ; couleur invalide ; clé API par variable d'environnement |
 | `schedule` | Avant / pendant / après une plage ; bornes exactes (06:00 inclus, 10:00 exclu) ; plage passant minuit ; filtre par jour ; chevauchement ; calcul de la prochaine plage (même jour, lendemain, après le week-end) ; plage forcée |
 | `siri` | Lecture d'une réponse réelle enregistrée ; filtre ligne + destination ; comparaison sans accents ; repli si l'identifiant de ligne est absent ; calcul du retard ; train supprimé ; voie absente ; départs passés écartés ; tri et limite ; réponse vide ou malformée |
-| `traffic` | Perturbation active ; perturbation future ignorée ; niveau `disrupted` / `info` / `normal` ; suppression du HTML ; dédoublonnage |
+| `traffic` | Perturbation active ; perturbation future ignorée ; niveau `disrupted` / `info` / `normal` ; suppression du HTML ; dédoublonnage ; filtre retards / suppressions |
 | `weather` | Lecture d'une réponse Open-Meteo ; correspondance de tous les codes météo ; icônes jour/nuit ; découpage des 6 prochaines heures à partir de l'heure courante |
 | `cache` | Valeur fraîche ; expiration ; conservation de la dernière valeur si erreur |
 | `transport` (service) | Hors plage → aucun appel réseau ; erreur réseau → données conservées + `stale` ; clé absente → message d'erreur ; quota dépassé → espacement des appels |

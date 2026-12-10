@@ -218,7 +218,7 @@ class TransportService:
             log.warning("Info trafic %s : %s", line.id, result.error)
         if result.value is None:
             return None
-        return parse_line_reports(result.value, now).to_dict()
+        return parse_line_reports(result.value, now, self._config.traffic.only_delays).to_dict()
 
     # ───────────── Appels réseau ─────────────
 

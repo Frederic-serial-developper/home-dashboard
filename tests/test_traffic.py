@@ -4,7 +4,16 @@ import unittest
 
 from helpers import load_fixture, paris
 
-from quai.traffic import DISRUPTED, INFO, NORMAL, disruption_level, is_active, parse_line_reports, strip_html
+from quai.traffic import (
+    DISRUPTED,
+    INFO,
+    NORMAL,
+    disruption_level,
+    is_active,
+    is_delay_or_cancellation,
+    parse_line_reports,
+    strip_html,
+)
 
 NOW = paris(2026, 12, 9, 7, 38)
 
@@ -53,6 +62,40 @@ class TrafficTest(unittest.TestCase):
         html = "<p>Ligne&nbsp;N&#160;: <b>travaux</b><br/>du 1er au 3&nbsp;mai</p><p></p>"
         self.assertEqual(strip_html(html), "Ligne N : travaux\ndu 1er au 3 mai")
         self.assertEqual(strip_html(""), "")
+
+    def test_only_delays_drops_works_and_information(self):
+        report = parse_line_reports(self.payload, NOW, only_delays=True)
+        self.assertEqual(report.level, DISRUPTED)
+        self.assertEqual([m.title for m in report.messages],
+                         ["Ligne N : trafic interrompu entre Plaisir et Rambouillet"])
+
+    def test_only_delays_normal_when_nothing_left(self):
+        payload = {"disruptions": [d for d in self.payload["disruptions"] if d["id"].startswith("d-works")]}
+        self.assertEqual(parse_line_reports(payload, NOW, only_delays=True).level, NORMAL)
+        self.assertEqual(parse_line_reports(payload, NOW).level, INFO)
+
+    def test_delay_detected_by_effect(self):
+        for effect in ("NO_SERVICE", "REDUCED_SERVICE", "significant_delays"):
+            self.assertTrue(is_delay_or_cancellation({"severity": {"effect": effect}}), effect)
+        # L'effet l'emporte, même pour des travaux.
+        self.assertTrue(is_delay_or_cancellation({"cause": "travaux", "severity": {"effect": "NO_SERVICE"}}))
+
+    def test_delay_detected_by_text(self):
+        def disruption(text, **extra):
+            return {"severity": {"effect": "OTHER_EFFECT"}, "messages": [{"text": text}], **extra}
+
+        for text in ("<p>Retards de 10&nbsp;min</p>", "Trains SUPPRIMÉS entre A et B",
+                     "Trafic interrompu", "Le train 123 ne circule pas", "Train annulé"):
+            self.assertTrue(is_delay_or_cancellation(disruption(text, cause="perturbation")), text)
+        self.assertFalse(is_delay_or_cancellation(disruption("Ascenseur hors service en gare")))
+        self.assertFalse(is_delay_or_cancellation(disruption("Nouveaux horaires à partir du 15")))
+        self.assertFalse(is_delay_or_cancellation({}))
+
+    def test_works_ignored_even_with_delay_words(self):
+        works = {"cause": "travaux", "messages": [{"text": "Trains supprimés le week-end"}]}
+        self.assertFalse(is_delay_or_cancellation(works))
+        works_category = {"category": "Travaux", "messages": [{"text": "Retards possibles"}]}
+        self.assertFalse(is_delay_or_cancellation(works_category))
 
     def test_malformed(self):
         with self.assertRaises(ValueError):

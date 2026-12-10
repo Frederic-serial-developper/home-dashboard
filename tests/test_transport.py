@@ -60,6 +60,8 @@ class ActiveSlotTest(unittest.TestCase):
         self.assertEqual(u["departures"][0]["expected"], "2026-12-09T07:42:00+01:00")
         self.assertEqual(n["departures"][0]["status"], "delayed")
         self.assertEqual(n["traffic"]["level"], "disrupted")
+        # only_delays par défaut : le message de travaux est écarté.
+        self.assertEqual(len(n["traffic"]["messages"]), 1)
         self.assertIsNone(u["error"])
         self.assertFalse(u["stale"])
         # Une seule requête pour les deux cartes de La Verrière, avec la clé en en-tête.

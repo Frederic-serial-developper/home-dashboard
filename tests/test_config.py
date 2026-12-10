@@ -44,8 +44,15 @@ class ValidConfigTest(unittest.TestCase):
         self.assertEqual(c.refresh.weather_s, 600)
         self.assertFalse(c.prim.has_key)
         self.assertEqual(c.slots, ())
+        self.assertTrue(c.traffic.only_delays)
         panel = make_config().slots[0].panels[1]
         self.assertEqual(panel.walk_minutes, 0)
+
+    def test_traffic_only_delays(self):
+        self.assertFalse(parse_config({"traffic": {"only_delays": False}}, environ={}).traffic.only_delays)
+        with self.assertRaises(ConfigError) as ctx:
+            parse_config({"traffic": {"only_delay": True}}, environ={})
+        self.assertIn("traffic.only_delay", str(ctx.exception))
 
     def test_days(self):
         data = _with(["slots", 0, "days"], ["lun", "Mardi", "ven"])

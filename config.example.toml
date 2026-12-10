@@ -33,6 +33,12 @@ end = "06:30"
 # traffic_s = 120          # info trafic (minimum 60)
 # weather_s = 600          # météo (minimum 300)
 
+[traffic]
+# true : n'affiche que les messages de retard ou de suppression de trains
+#        (travaux programmés et simples informations ignorés).
+# false : affiche tous les messages d'info trafic en cours.
+only_delays = true
+
 # ── Lignes : définies une fois, réutilisées dans les plages ──
 [lines.U]
 label = "Ligne U"

@@ -82,6 +82,8 @@ class ServerTest(unittest.TestCase):
         statuses = {d["status"] for d in n["departures"]}
         self.assertTrue({"delayed", "cancelled"} <= statuses)
         self.assertEqual(n["traffic"]["level"], "info")
+        self.assertEqual([m["title"] for m in n["traffic"]["messages"]],
+                         ["Retards possibles entre Versailles et Rambouillet"])
 
     def test_health_and_refresh(self):
         health = self.get_json("/api/health")

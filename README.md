@@ -184,6 +184,7 @@ nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
 | `[weather]` | Nom affiché et coordonnées du lieu |
 | `[night_mode]` | Plage du mode nuit |
 | `[refresh]` | Fréquences de rafraîchissement (facultatif) |
+| `[traffic]` | `only_delays = true` (par défaut) : n'affiche que les messages de retard ou de suppression |
 | `[lines.X]` | Une ligne : libellé, identifiant IDFM (`C01741` pour U, `C01736` pour N), couleur |
 | `[[slots]]` | Une plage horaire et ses cartes `[[slots.panels]]` |
 
