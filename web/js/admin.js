@@ -31,7 +31,8 @@ const admin = {
   idleTimer: 0,
   pollTimer: 0,
   toastTimer: 0,
-  confirmUntil: 0,
+  /** Bouton qui attend un second toucher pour confirmer (`restart`, `kiosk`), et jusqu'à quand. */
+  confirm: { action: '', until: 0 },
   restarting: false,
 };
 
@@ -51,7 +52,7 @@ export function openAdmin() {
   if (admin.open) return;
   admin.open = true;
   admin.tab = 'settings';
-  admin.confirmUntil = 0;
+  admin.confirm.until = 0;
   admin.el.hidden = false;
   admin.el.setAttribute('aria-hidden', 'false');
   // Une image plus tard, pour que la transition d'ouverture se joue.
@@ -132,6 +133,30 @@ async function save() {
   render();
 }
 
+/** Ferme le navigateur plein écran : l'écran revient au bureau (relance : `kiosk.sh start`). */
+async function closeKiosk() {
+  try {
+    await postJson('api/admin/close-kiosk', {});
+    // Si l'admin est ouverte depuis un autre appareil, la page reste là : on le dit.
+    toast('Affichage fermé', 'ok');
+  } catch (error) {
+    toast(error.message || 'Fermeture impossible', 'bad');
+  }
+}
+
+/** Premier toucher : arme la confirmation ; second toucher dans les 4 s : agit. */
+function confirmThen(action, run) {
+  if (admin.confirm.action === action && Date.now() < admin.confirm.until) {
+    admin.confirm.until = 0;
+    render();
+    run();
+  } else {
+    admin.confirm = { action, until: Date.now() + CONFIRM_MS };
+    render();
+    setTimeout(render, CONFIRM_MS + 50);
+  }
+}
+
 async function restart() {
   admin.restarting = true;
   render();
@@ -164,7 +189,7 @@ function onClick(event) {
     case 'close': closeAdmin(); break;
     case 'tab':
       admin.tab = value;
-      admin.confirmUntil = 0;
+      admin.confirm.until = 0;
       render();
       if (value === 'status') load();
       break;
@@ -180,16 +205,8 @@ function onClick(event) {
       admin.hooks.onRefresh().then(() => { toast('Données mises à jour', 'ok'); load(); });
       break;
     case 'reload': window.location.reload(); break;
-    case 'restart':
-      if (Date.now() < admin.confirmUntil) {
-        admin.confirmUntil = 0;
-        restart();
-      } else {
-        admin.confirmUntil = Date.now() + CONFIRM_MS;
-        render();
-        setTimeout(render, CONFIRM_MS + 50);
-      }
-      break;
+    case 'restart': confirmThen('restart', restart); break;
+    case 'kiosk': confirmThen('kiosk', closeKiosk); break;
     default: break;
   }
 }
@@ -314,7 +331,10 @@ function statusHtml() {
     ['Python', system.python],
     ['Configuration', system.config_file || 'en mémoire (démo)'],
   ].map(([k, v]) => `<div class="adm-info__row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
-  const confirming = Date.now() < admin.confirmUntil;
+  const confirming = (action) => admin.confirm.action === action && Date.now() < admin.confirm.until;
+  const dangerBtn = (action, label, enabled) => `
+          <button class="adm-btn adm-btn--danger tap${confirming(action) ? ' is-confirm' : ''}" data-adm="${action}"
+            ${enabled ? '' : 'disabled'}>${confirming(action) ? 'Toucher encore pour confirmer' : label}</button>`;
   return `
     <div class="adm-grid">
       <section class="adm-group">
@@ -328,8 +348,8 @@ function statusHtml() {
         <div class="adm-actions">
           <button class="adm-btn tap" data-adm="refresh">Rafraîchir les données</button>
           <button class="adm-btn tap" data-adm="reload">Recharger l'écran</button>
-          <button class="adm-btn adm-btn--danger tap${confirming ? ' is-confirm' : ''}" data-adm="restart"
-            ${system.can_restart ? '' : 'disabled'}>${confirming ? 'Toucher encore pour confirmer' : 'Redémarrer le service'}</button>
+          ${dangerBtn('restart', 'Redémarrer le service', system.can_restart)}
+          ${dangerBtn('kiosk', 'Fermer l\'affichage', system.can_close_kiosk)}
         </div>
         <div class="adm-info">${info}</div>
       </section>

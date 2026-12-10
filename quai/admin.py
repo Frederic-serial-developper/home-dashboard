@@ -224,17 +224,19 @@ def source_labels(config: Config) -> Dict[str, str]:
 
 @dataclasses.dataclass
 class AdminService:
-    """Lecture et modification des réglages ; redémarrage du serveur.
+    """Lecture et modification des réglages ; redémarrage du serveur, fermeture de l'affichage.
 
     :param config_path: fichier où enregistrer les réglages ; ``None`` (mode
         démo) les applique en mémoire seulement.
     :param on_change: reçoit la nouvelle configuration après chaque modification.
     :param on_restart: demande le redémarrage du serveur.
+    :param on_close_kiosk: ferme le navigateur plein écran (``kiosk.sh stop``).
     """
 
     config_path: Optional[Path]
     on_change: Callable[[Config], None]
     on_restart: Optional[Callable[[], None]] = None
+    on_close_kiosk: Optional[Callable[[], None]] = None
 
     def update(self, config: Config, changes: Mapping[str, Any]) -> Dict[str, Any]:
         new, values = apply_settings(config, changes)
@@ -252,4 +254,10 @@ class AdminService:
         if self.on_restart is None:
             raise SettingsError("Redémarrage indisponible")
         self.on_restart()
+        return {"ok": True}
+
+    def close_kiosk(self) -> Dict[str, Any]:
+        if self.on_close_kiosk is None:
+            raise SettingsError("Fermeture de l'affichage indisponible")
+        self.on_close_kiosk()
         return {"ok": True}

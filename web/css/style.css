@@ -390,7 +390,8 @@ body[data-sky="snow"]       { --halo-a: rgba(210, 230, 255, 0.14); --halo-b: rgb
   display: grid;
   grid-template-rows: auto 1fr auto;
 }
-.ambient__top { display: flex; justify-content: space-between; align-items: center; }
+/* Au-dessus du centre, que sa marge négative fait remonter sous les boutons du haut. */
+.ambient__top { display: flex; justify-content: space-between; align-items: center; position: relative; z-index: 1; }
 .ambient__hint {
   display: inline-flex;
   align-items: center;

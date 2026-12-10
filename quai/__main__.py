@@ -18,6 +18,7 @@ import dataclasses
 import logging
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -39,6 +40,7 @@ from .weather import WeatherService
 log = logging.getLogger("quai")
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
+KIOSK_SCRIPT = PROJECT_DIR / "deploy" / "kiosk.sh"
 
 
 def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
@@ -136,8 +138,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             server.shutdown()
         threading.Thread(target=stop, daemon=True).start()
 
-    # En démo, les réglages ne sont appliqués qu'en mémoire (config.toml n'est pas modifié).
-    app.admin = AdminService(None if args.demo else config_path, app.reconfigure, request_restart)
+    # En démo, les réglages ne sont appliqués qu'en mémoire (config.toml n'est pas modifié),
+    # et l'affichage plein écran n'existe pas.
+    app.admin = AdminService(None if args.demo else config_path, app.reconfigure, request_restart,
+                             None if args.demo or not KIOSK_SCRIPT.is_file() else _close_kiosk)
 
     # systemd arrête le service par SIGTERM : on sort proprement.
     signal.signal(signal.SIGTERM, _stop_on_signal)
@@ -155,6 +159,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     if restart.is_set():
         _restart_process(argv)
     return 0
+
+
+def _close_kiosk() -> None:
+    """Lance ``kiosk.sh stop`` une demi-seconde plus tard, après l'envoi de la réponse HTTP.
+
+    Le script ne ferme que le Chromium de Quai (profil dédié) et sa boucle de relance :
+    l'écran revient au bureau. ``kiosk.sh start`` (ou une nouvelle session) le relance.
+    """
+    def stop() -> None:
+        time.sleep(0.5)
+        try:
+            subprocess.run(["bash", str(KIOSK_SCRIPT), "stop"], timeout=15, check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.warning("Fermeture de l'affichage impossible : %s", exc)
+    threading.Thread(target=stop, daemon=True).start()
 
 
 def _restart_process(argv: Optional[List[str]]) -> None:

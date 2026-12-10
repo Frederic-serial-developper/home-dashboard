@@ -84,7 +84,8 @@ Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisa
 - **État** : état de chaque source (météo, départs, info trafic) avec la dernière erreur,
   version, durée de fonctionnement, clé PRIM présente ou non, adresse.
 - **Maintenance** : rafraîchir les données, recharger l'écran, redémarrer le service
-  (deuxième toucher pour confirmer ; l'écran se recharge tout seul).
+  (deuxième toucher pour confirmer ; l'écran se recharge tout seul), fermer l'affichage plein
+  écran pour revenir au bureau (deuxième toucher pour confirmer).
 
 L'admin n'est pas protégée par un code : quiconque touche l'écran, ou ouvre `/admin` depuis le
 réseau local quand `host = "0.0.0.0"`, peut changer ces réglages. Elle se referme seule après
@@ -261,7 +262,9 @@ Ces commandes marchent aussi depuis une connexion SSH :
 | Relancer | `~/quai/deploy/kiosk.sh restart` |
 
 Si Chromium se ferme ou plante, il est relancé automatiquement : utilisez `kiosk.sh stop` pour le
-fermer pour de bon. Avec un clavier branché, `Alt+F4` ferme la fenêtre (elle revient aussitôt).
+fermer pour de bon, ou le bouton **Fermer l'affichage** de l'admin (onglet État → Maintenance,
+toucher deux fois). Le serveur continue de tourner ; `kiosk.sh start` ou une nouvelle session
+relance l'affichage. Avec un clavier branché, `Alt+F4` ferme la fenêtre (elle revient aussitôt).
 
 ### Tout arrêter / tout relancer
 ```bash

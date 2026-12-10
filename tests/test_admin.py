@@ -115,7 +115,7 @@ class TomlWriteTest(unittest.TestCase):
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["config.toml"])
 
 
-def build_app(config_path=None, restart=None):
+def build_app(config_path=None, restart=None, close_kiosk=None):
     now = paris(2026, 12, 9, 7, 38)
     config = make_config(prim={"api_key": DEMO_API_KEY})
     clock = lambda: now  # noqa: E731
@@ -125,7 +125,7 @@ def build_app(config_path=None, restart=None):
         weather=WeatherService(config, fetch, clock),
         transport=TransportService(config, fetch, clock, StopResolver(None, fetch)),
     )
-    app.admin = AdminService(config_path, app.reconfigure, restart)
+    app.admin = AdminService(config_path, app.reconfigure, restart, close_kiosk)
     return app
 
 
@@ -145,6 +145,7 @@ class AdminRoutesTest(unittest.TestCase):
         self.assertIn("departures:43147", data["health"]["sources"])
         self.assertEqual(data["labels"]["departures:43147"], "Départs La Verrière")
         self.assertFalse(data["system"]["can_restart"])
+        self.assertFalse(data["system"]["can_close_kiosk"])
         self.assertNotIn("api_key", body.decode())
 
     def test_update_applies_everywhere_in_memory(self):
@@ -187,6 +188,17 @@ class AdminRoutesTest(unittest.TestCase):
         self.assertEqual(post(app, "/api/admin/restart", {}), (200, {"ok": True}))
         self.assertEqual(calls, [1])
         self.assertEqual(post(build_app(), "/api/admin/restart", {})[0], 400)
+
+    def test_close_kiosk(self):
+        calls = []
+        app = build_app(close_kiosk=lambda: calls.append(1))
+        _, _, body = app.handle("GET", "/api/admin")
+        self.assertTrue(json.loads(body)["system"]["can_close_kiosk"])
+        self.assertEqual(post(app, "/api/admin/close-kiosk", {}), (200, {"ok": True}))
+        self.assertEqual(calls, [1])
+        self.assertEqual(post(app, "/api/admin/close-kiosk", {}, "text/plain")[0], 415)
+        self.assertEqual(calls, [1])
+        self.assertEqual(post(build_app(), "/api/admin/close-kiosk", {})[0], 400)
 
     def test_admin_page_and_unknown_route(self):
         app = build_app()

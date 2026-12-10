@@ -108,7 +108,7 @@ class QuaiApp:
             return _json({"error": "admin indisponible"}, HTTPStatus.NOT_FOUND)
         if (method, path) == ("GET", "/api/admin"):
             return _json(self.api_admin())
-        if method != "POST" or path not in ("/api/admin/settings", "/api/admin/restart"):
+        if method != "POST" or path not in ("/api/admin/settings", "/api/admin/restart", "/api/admin/close-kiosk"):
             return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
         # Exiger du JSON bloque les envois depuis une autre page web (pas de requête
         # « simple » possible en application/json sans accord du serveur).
@@ -119,6 +119,9 @@ class QuaiApp:
             if path == "/api/admin/restart":
                 log.info("Redémarrage demandé depuis l'admin")
                 return _json(self.admin.restart())
+            if path == "/api/admin/close-kiosk":
+                log.info("Fermeture de l'affichage demandée depuis l'admin")
+                return _json(self.admin.close_kiosk())
             changes = data.get("changes") if isinstance(data, dict) else None
             result = self.admin.update(self.config, changes or {})
             log.info("Réglages modifiés depuis l'admin : %s", ", ".join(changes or {}))
@@ -145,6 +148,7 @@ class QuaiApp:
                 "python": platform.python_version(),
                 "config_file": str(self.admin.config_path) if self.admin.config_path else None,
                 "can_restart": self.admin.on_restart is not None,
+                "can_close_kiosk": self.admin.on_close_kiosk is not None,
             },
         }
 
