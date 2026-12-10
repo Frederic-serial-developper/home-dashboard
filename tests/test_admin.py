@@ -2,6 +2,8 @@
 
 import json
 import tempfile
+import threading
+import time as clock
 import unittest
 from datetime import time
 from pathlib import Path
@@ -12,6 +14,7 @@ from quai.admin import (
     AdminService,
     SettingsError,
     apply_settings,
+    check_written,
     set_toml_value,
     settings_of,
     source_labels,
@@ -71,6 +74,24 @@ class ApplySettingsTest(unittest.TestCase):
                         {"night_mode.start": "06:30", "night_mode.end": "06:30"}):
             with self.assertRaises(SettingsError, msg=changes):
                 apply_settings(base, changes)
+
+
+EXAMPLE = (PROJECT / "config.example.toml").read_text(encoding="utf-8")
+
+
+@unittest.skipIf(tomllib is None, "tomllib indisponible (Python < 3.11)")
+class CheckWrittenTest(unittest.TestCase):
+    def test_valid(self):
+        text = set_toml_value(EXAMPLE, "night_mode", "start", "22:00")
+        check_written(text, {"night_mode.start": "22:00"})
+
+    def test_invalid_toml(self):
+        with self.assertRaises(SettingsError):
+            check_written(EXAMPLE + "\n[night_mode]\nstart = \"22:00\"\n", {"night_mode.start": "22:00"})
+
+    def test_value_not_taken_into_account(self):
+        with self.assertRaisesRegex(SettingsError, "night_mode.start"):
+            check_written(EXAMPLE, {"night_mode.start": "22:00"})
 
 
 class TomlWriteTest(unittest.TestCase):
@@ -164,12 +185,63 @@ class AdminRoutesTest(unittest.TestCase):
     def test_update_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.toml"
-            path.write_text(SAMPLE, encoding="utf-8")
+            path.write_text(EXAMPLE, encoding="utf-8")
             app = build_app(path)
             status, data = post(app, "/api/admin/settings", {"changes": {"night_mode.enabled": False}})
             self.assertEqual(status, 200)
             self.assertTrue(data["saved"])
             self.assertIn("enabled = false\n", path.read_text(encoding="utf-8"))
+
+    @unittest.skipIf(tomllib is None, "tomllib indisponible (Python < 3.11)")
+    def test_unsupported_file_left_untouched(self):
+        # Table en ligne : la modification ciblée ajouterait une 2e section [night_mode],
+        # le fichier deviendrait invalide et le service ne redémarrerait plus.
+        text = EXAMPLE.replace('[night_mode]\n', '').replace(
+            'enabled = true\nstart = "23:00"\nend = "06:30"\n',
+            'night_mode = { enabled = true, start = "23:00", end = "06:30" }\n')
+        self.assertIn("night_mode = {", text)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(text, encoding="utf-8")
+            app = build_app(path)
+            status, data = post(app, "/api/admin/settings", {"changes": {"night_mode.enabled": False}})
+            self.assertEqual(status, 400)
+            self.assertIn("à la main", data["error"])
+            self.assertEqual(path.read_text(encoding="utf-8"), text)
+            self.assertTrue(app.config.night_mode.enabled, "rien n'est appliqué en mémoire non plus")
+            self.assertEqual([p.name for p in Path(tmp).iterdir()], ["config.toml"])
+
+    def test_concurrent_updates_are_not_lost(self):
+        # Sans verrou, chaque requête partait de la même configuration et la dernière
+        # effaçait les modifications des autres.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(EXAMPLE, encoding="utf-8")
+            app = build_app(path)
+            reconfigure = app.admin.on_change
+
+            def slow_change(config):
+                clock.sleep(0.02)
+                reconfigure(config)
+
+            app.admin.on_change = slow_change
+            changes = [{"night_mode.enabled": False}, {"general.show_seconds": False},
+                       {"traffic.only_delays": False}, {"preview.slot": "Soir"},
+                       {"night_mode.start": "22:00"}]
+            threads = [threading.Thread(target=post, args=(app, "/api/admin/settings", {"changes": c}))
+                       for c in changes]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            c = app.config
+            self.assertEqual((c.night_mode.enabled, c.general.show_seconds, c.traffic.only_delays,
+                              c.preview.slot, c.night_mode.start),
+                             (False, False, False, "Soir", time(22, 0)))
+            written = path.read_text(encoding="utf-8")
+            for line in ("enabled = false", "show_seconds = false", "only_delays = false",
+                         'slot = "Soir"', 'start = "22:00"'):
+                self.assertIn(line, written)
 
     def test_invalid_update(self):
         app = build_app()

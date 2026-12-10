@@ -432,7 +432,10 @@ Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 (appui long de 1,5 s sur l'heure, ou page `/admin`). Réglages modifiables : `night_mode.enabled`,
 `night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`.
 Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
-lignes concernées (en mode démo : en mémoire seulement). Les requêtes `POST` doivent être en
+lignes concernées (en mode démo : en mémoire seulement). Le texte obtenu est relu et validé avant
+d'être enregistré : s'il n'est pas valide ou ne contient pas les nouvelles valeurs (table en ligne,
+clés pointées…), rien n'est modifié et l'admin demande une modification à la main. Les modifications
+sont appliquées une à une (verrou), pour qu'aucune n'en efface une autre. Les requêtes `POST` doivent être en
 `application/json`, ce qui empêche une autre page web de les envoyer. Les routes d'admin et toutes
 les routes `POST` refusent (403) un en-tête `Host` inconnu, contre le « DNS rebinding » : sont
 acceptés `localhost`, toute adresse IP, le nom de la machine (avec ou sans `.local`) et les noms de

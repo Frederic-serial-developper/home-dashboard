@@ -14,10 +14,11 @@ import json
 import os
 import re
 import tempfile
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
-from .config import Config, parse_clock
+from .config import Config, ConfigError, parse_clock, parse_config, tomllib
 from .updater import Updater
 
 #: Réglage → (section TOML, clé TOML, type attendu).
@@ -191,13 +192,38 @@ def set_toml_value(text: str, section: str, key: str, value: Any) -> str:
     return "".join(lines)
 
 
+def check_written(text: str, values: Mapping[str, Any]) -> None:
+    """Vérifie que le texte modifié est un ``config.toml`` valide qui contient bien ``values``.
+
+    Protège des fichiers écrits d'une façon que la modification ciblée ne gère pas
+    (table en ligne ``night_mode = { … }``, clés pointées…) : mieux vaut refuser
+    que laisser un fichier qui empêcherait le service de redémarrer.
+
+    :raises SettingsError: le fichier ne se relit pas, ou pas avec les nouvelles valeurs.
+    """
+    if tomllib is None:  # pragma: no cover - Python < 3.11 : pas de lecteur TOML
+        return
+    hint = "modifiez config.toml à la main"
+    try:
+        written = settings_of(parse_config(tomllib.loads(text)))["values"]
+    except (tomllib.TOMLDecodeError, ConfigError) as exc:
+        raise SettingsError(f"Modification automatique impossible ({exc}) : {hint}") from exc
+    for name, value in values.items():
+        if written.get(name) != value:
+            raise SettingsError(f"Modification automatique de {name} impossible : {hint}")
+
+
 def write_settings(path: Path, values: Mapping[str, Any]) -> None:
-    """Écrit les réglages dans ``config.toml`` (remplacement atomique du fichier)."""
+    """Écrit les réglages dans ``config.toml`` (remplacement atomique du fichier).
+
+    :raises SettingsError: le résultat ne serait pas valide (le fichier n'est pas modifié).
+    """
     path = Path(path)
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
     for name, value in values.items():
         section, key, _ = SETTINGS[name]
         text = set_toml_value(text, section, key, value)
+    check_written(text, values)
     fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".toml", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -240,18 +266,26 @@ class AdminService:
     on_restart: Optional[Callable[[], None]] = None
     on_close_kiosk: Optional[Callable[[], None]] = None
     updater: Optional[Updater] = None
+    _lock: threading.Lock = dataclasses.field(default_factory=threading.Lock, init=False, repr=False)
 
-    def update(self, config: Config, changes: Mapping[str, Any]) -> Dict[str, Any]:
-        new, values = apply_settings(config, changes)
-        saved = False
-        if self.config_path is not None:
-            try:
-                write_settings(self.config_path, values)
-            except OSError as exc:
-                raise SettingsError(f"Impossible d'écrire {self.config_path.name} : {exc.strerror or exc}") from exc
-            saved = True
-        self.on_change(new)
-        return {**settings_of(new), "saved": saved}
+    def update(self, current: Callable[[], Config], changes: Mapping[str, Any]) -> Dict[str, Any]:
+        """Applique ``changes`` à la configuration en cours, l'enregistre et la transmet.
+
+        :param current: renvoie la configuration en cours ; lue sous verrou, pour que deux
+            modifications simultanées (deux appareils, deux envois rapprochés) ne partent
+            pas de la même version et que la seconde n'efface pas la première.
+        """
+        with self._lock:
+            new, values = apply_settings(current(), changes)
+            saved = False
+            if self.config_path is not None:
+                try:
+                    write_settings(self.config_path, values)
+                except OSError as exc:
+                    raise SettingsError(f"Impossible d'écrire {self.config_path.name} : {exc.strerror or exc}") from exc
+                saved = True
+            self.on_change(new)
+            return {**settings_of(new), "saved": saved}
 
     def restart(self) -> Dict[str, Any]:
         if self.on_restart is None:

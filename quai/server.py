@@ -203,7 +203,7 @@ class QuaiApp:
                 log.info("Fermeture de l'affichage demandée depuis l'admin")
                 return _json(self.admin.close_kiosk())
             changes = data.get("changes") if isinstance(data, dict) else None
-            result = self.admin.update(self.config, changes or {})
+            result = self.admin.update(lambda: self.config, changes or {})
             log.info("Réglages modifiés depuis l'admin : %s", ", ".join(changes or {}))
             return _json(result)
         except UpdateError as exc:
