@@ -153,3 +153,26 @@ test('requêtes : seule la plus récente compte', () => {
   const other = L.createSequencer();
   assert.equal(other.isLatest(other.next()), true);
 });
+
+test('éphéméride : un fait à la fois, en boucle', () => {
+  const period = L.EPHEMERIS_ROTATE_MS;
+  assert.equal(L.ephemerisIndex(0, NOW), -1);
+  assert.equal(L.ephemerisIndex(undefined, NOW), -1);
+  assert.equal(L.ephemerisIndex(1, NOW), 0);
+  const start = Math.floor(NOW / period) * period;
+  const i = L.ephemerisIndex(6, start);
+  assert.equal(L.ephemerisIndex(6, start + period - 1), i); // même fait pendant toute la période
+  assert.equal(L.ephemerisIndex(6, start + period), (i + 1) % 6);
+  assert.equal(L.ephemerisIndex(6, start + 6 * period), i); // retour au même fait après un tour
+  assert.equal(L.ephemerisIndex(3, 0, 1000), 0);
+  assert.equal(L.ephemerisIndex(3, 2500, 1000), 2);
+  assert.equal(L.ephemerisIndex(3, 3500, 1000), 0);
+});
+
+test('éphéméride : titre du jour', () => {
+  assert.equal(L.ephemerisDay('2026-12-13'), '13 décembre');
+  assert.equal(L.ephemerisDay('2027-01-01'), '1er janvier');
+  assert.equal(L.ephemerisDay(null), '');
+  assert.equal(L.ephemerisDay('2026-13-01'), '');
+  assert.equal(L.ephemerisDay('demain'), '');
+});

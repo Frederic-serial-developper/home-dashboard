@@ -460,6 +460,28 @@ body[data-sky="snow"]       { --halo-a: rgba(210, 230, 255, 0.14); --halo-b: rgb
   margin-top: -1.5rem;
 }
 
+/* Éphéméride : hauteur fixe (3 lignes), l'horloge ne bouge pas quand le texte change. */
+.ephem {
+  width: min(40rem, 100%);
+  height: calc(3 * 1.35em);
+  margin-top: 1.1rem;
+  font-size: var(--fs-body);
+  line-height: 1.35;
+  color: var(--text-2);
+  text-align: center;
+}
+.ephem[hidden] { display: none; }
+.ephem__item {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  animation: fade-in 900ms ease both;
+}
+.ephem__year { color: var(--text); font-weight: 600; margin-right: 0.4rem; }
+/* Texte courant : chiffres et traits d'union proportionnels (« Notre-Dame », pas « Notre - Dame »). */
+.ephem__text, .ephd__text { font-feature-settings: normal; font-variant-numeric: normal; }
+
 .forecast {
   display: flex;
   align-items: center;
@@ -580,6 +602,20 @@ body.sheet-open .sheet { transform: translateY(var(--drag, 0px)); }
 .wxd-sun { display: flex; gap: 1.5rem; margin-top: 0.8rem; font-size: 0.8125rem; color: var(--text-2); }
 .wxd-sun b { color: var(--text); font-weight: 500; }
 
+/* Détail éphéméride */
+.ephd { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.ephd__item {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.8rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--card-border);
+}
+.ephd__item:first-child { border-top: 0; }
+.ephd__year { font-weight: 600; }
+.ephd__text { color: var(--text-2); }
+.ephd__source { margin: 0.6rem 0 0; font-size: var(--fs-small); color: var(--text-3); }
+
 /* Détail ligne */
 .lined { display: grid; grid-template-columns: 1fr; gap: 1.25rem; }
 .lined--msgs { grid-template-columns: 11fr 9fr; }
@@ -684,6 +720,8 @@ body.admin-open .admin { opacity: 1; transform: none; }
 .adm-group > .adm-row, .adm-group > .adm-summary {
   margin-bottom: 0.5rem;
 }
+/* Second intertitre dans la même colonne (ex. « Écran d'accueil » sous « Mode nuit ») */
+.adm-group h3.adm-subhead { margin-top: 1rem; }
 
 /* Une ligne de réglage : toute la ligne est la cible tactile */
 .adm-row {

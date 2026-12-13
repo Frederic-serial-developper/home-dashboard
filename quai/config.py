@@ -124,6 +124,13 @@ class ScheduleConfig:
 
 
 @dataclass(frozen=True)
+class EphemerisConfig:
+    """Éphéméride de la disposition Ambiance (faits marquants du jour, Wikipédia)."""
+
+    enabled: bool = True
+
+
+@dataclass(frozen=True)
 class LineConfig:
     """Une ligne de transport, réutilisable dans plusieurs plages."""
 
@@ -174,6 +181,7 @@ class Config:
     traffic: TrafficConfig = field(default_factory=TrafficConfig)
     preview: PreviewConfig = field(default_factory=PreviewConfig)
     schedule: ScheduleConfig = field(default_factory=ScheduleConfig)
+    ephemeris: EphemerisConfig = field(default_factory=EphemerisConfig)
 
     @property
     def tz(self) -> ZoneInfo:
@@ -210,7 +218,7 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
     env = os.environ if environ is None else environ
     root = _Table(data, "")
     root.only(["general", "prim", "weather", "night_mode", "refresh", "traffic", "preview", "schedule",
-               "lines", "slots"])
+               "ephemeris", "lines", "slots"])
 
     general = _parse_general(root.table("general"))
     prim = _parse_prim(root.table("prim"), env)
@@ -222,7 +230,8 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
     slots = _parse_slots(root.list_of_tables("slots"), lines)
     preview = _parse_preview(root.table("preview"), slots)
     schedule = _parse_schedule(root.table("schedule"))
-    return Config(general, prim, weather, night, refresh, lines, slots, traffic, preview, schedule)
+    ephemeris = _parse_ephemeris(root.table("ephemeris"))
+    return Config(general, prim, weather, night, refresh, lines, slots, traffic, preview, schedule, ephemeris)
 
 
 # ─────────────────────────── Sections ───────────────────────────
@@ -302,6 +311,11 @@ def _parse_traffic(t: "_Table") -> TrafficConfig:
 def _parse_schedule(t: "_Table") -> ScheduleConfig:
     t.only(["weekdays_only"])
     return ScheduleConfig(weekdays_only=t.boolean("weekdays_only", ScheduleConfig().weekdays_only))
+
+
+def _parse_ephemeris(t: "_Table") -> EphemerisConfig:
+    t.only(["enabled"])
+    return EphemerisConfig(enabled=t.boolean("enabled", EphemerisConfig().enabled))
 
 
 def _parse_preview(t: "_Table", slots: Tuple[SlotConfig, ...]) -> PreviewConfig:

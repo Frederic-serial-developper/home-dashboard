@@ -23,6 +23,7 @@ from quai.admin import (
 from quai.config import load_config, tomllib
 from quai.updater import UpdateError
 from quai.demo import DEMO_API_KEY, make_demo_fetch
+from quai.ephemeris import EphemerisService
 from quai.server import QuaiApp
 from quai.stops import StopResolver
 from quai.transport import TransportService
@@ -54,6 +55,7 @@ class ApplySettingsTest(unittest.TestCase):
         self.assertEqual(values["night_mode.start"], "23:00")
         self.assertTrue(values["traffic.only_delays"])
         self.assertIs(values["schedule.weekdays_only"], False)
+        self.assertIs(values["ephemeris.enabled"], True)
         self.assertEqual(settings_of(make_config())["slots"], ["Matin", "Soir"])
 
     def test_apply(self):
@@ -81,6 +83,15 @@ class ApplySettingsTest(unittest.TestCase):
         self.assertEqual(config.night_mode, base.night_mode)
         config, _ = apply_settings(config, {"schedule.weekdays_only": False})
         self.assertFalse(config.schedule.weekdays_only)
+
+    def test_apply_ephemeris(self):
+        base = make_config()
+        config, written = apply_settings(base, {"ephemeris.enabled": False})
+        self.assertFalse(config.ephemeris.enabled)
+        self.assertEqual(written, {"ephemeris.enabled": False})
+        self.assertEqual(config.slots, base.slots)
+        with self.assertRaises(SettingsError):
+            apply_settings(base, {"ephemeris.enabled": "non"})
 
     def test_rejects(self):
         base = make_config()
@@ -163,7 +174,8 @@ class TomlWriteTest(unittest.TestCase):
             path.write_text((PROJECT / "config.example.toml").read_text(encoding="utf-8"), encoding="utf-8")
             write_settings(path, {"night_mode.start": "22:00", "night_mode.enabled": False,
                                   "traffic.only_delays": False, "preview.slot": "Soir",
-                                  "general.show_seconds": False, "schedule.weekdays_only": True})
+                                  "general.show_seconds": False, "schedule.weekdays_only": True,
+                                  "ephemeris.enabled": False})
             config = load_config(path)
             self.assertEqual(config.night_mode.start, time(22, 0))
             self.assertFalse(config.night_mode.enabled)
@@ -171,6 +183,7 @@ class TomlWriteTest(unittest.TestCase):
             self.assertEqual(config.preview.slot, "Soir")
             self.assertFalse(config.general.show_seconds)
             self.assertTrue(config.schedule.weekdays_only)
+            self.assertFalse(config.ephemeris.enabled)
             self.assertEqual(len(config.slots), 2)
             self.assertEqual([p.name for p in Path(tmp).iterdir()], ["config.toml"])
 
@@ -184,6 +197,7 @@ def build_app(config_path=None, restart=None, close_kiosk=None, updater=None, no
         config=config,
         weather=WeatherService(config, fetch, clock),
         transport=TransportService(config, fetch, clock, StopResolver(None, fetch)),
+        ephemeris=EphemerisService(config, fetch, clock),
     )
     app.admin = AdminService(config_path, app.reconfigure, restart, close_kiosk, updater)
     return app
@@ -236,6 +250,20 @@ class AdminRoutesTest(unittest.TestCase):
         self.assertTrue(json.loads(body)["slot"]["preview"])
         _, _, body = app.handle("GET", "/api/admin")
         self.assertTrue(json.loads(body)["settings"]["values"]["schedule.weekdays_only"])
+
+    def test_update_ephemeris_applies_immediately(self):
+        app = build_app()
+        _, _, body = app.handle("GET", "/api/ephemeris")
+        self.assertEqual(len(json.loads(body)["events"]), 5)
+        status, data = post(app, "/api/admin/settings", {"changes": {"ephemeris.enabled": False}})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["values"]["ephemeris.enabled"])
+        _, _, body = app.handle("GET", "/api/ephemeris")
+        self.assertEqual(json.loads(body), {"enabled": False, "date": None, "events": [], "error": None})
+        _, _, body = app.handle("GET", "/api/admin")
+        admin = json.loads(body)
+        self.assertNotIn("ephemeris", admin["health"]["sources"])
+        self.assertEqual(admin["labels"]["ephemeris"], "Éphéméride (Wikipédia)")
 
     def test_update_writes_file(self):
         with tempfile.TemporaryDirectory() as tmp:

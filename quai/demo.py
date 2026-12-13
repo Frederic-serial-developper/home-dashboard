@@ -2,7 +2,7 @@
 
 Plutôt que de court-circuiter les services, on fournit une fausse fonction de
 téléchargement qui renvoie des réponses au **format réel** des API (SIRI,
-Navitia, Open-Meteo, référentiel des gares). Toute la chaîne de lecture et
+Navitia, Open-Meteo, référentiel des gares, Wikipédia). Toute la chaîne de lecture et
 de filtrage est donc exercée, sans réseau ni clé.
 
 Les horaires sont calés sur l'horloge (trains toutes les 15 min) pour que
@@ -175,6 +175,22 @@ def open_meteo(now: datetime) -> Dict[str, Any]:
     }
 
 
+#: Quelques faits pour le mode démo (les mêmes chaque jour), au format de l'API Wikipédia.
+_EPHEMERIS = (
+    (1969, "Neil Armstrong et Buzz Aldrin (photo) marchent sur la Lune lors de la mission Apollo 11"),
+    (1889, "inauguration de la tour Eiffel à Paris, à l'occasion de l'Exposition universelle."),
+    (1837, "ouverture de la ligne de chemin de fer de Paris à Saint-Germain-en-Laye, la première de France "
+           "conçue pour les voyageurs."),
+    (1804, "Napoléon Bonaparte est sacré empereur des Français à Notre-Dame de Paris (tableau)."),
+    (-44, "à Rome, Jules César est assassiné par des sénateurs."),
+)
+
+
+def onthisday() -> Dict[str, Any]:
+    """Réponse « Éphéméride » de Wikipédia, avec renvois d'illustration et année négative."""
+    return {"selected": [{"text": text, "year": year, "pages": []} for year, text in _EPHEMERIS]}
+
+
 def make_demo_fetch(now: Callable[[], datetime]):
     """Renvoie une fonction de téléchargement qui répond sans réseau, selon l'URL demandée."""
 
@@ -187,6 +203,8 @@ def make_demo_fetch(now: Callable[[], datetime]):
             return line_reports(code, current)
         if "open-meteo" in url:
             return open_meteo(current)
+        if "onthisday" in url:
+            return onthisday()
         if "zones-d-arrets" in url:
             return {"total_count": len(_STOPS), "results": list(_STOPS)}
         raise HttpError(f"URL inconnue en mode démo : {url}")

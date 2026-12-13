@@ -162,6 +162,17 @@ class ApiKeyTest(unittest.TestCase):
         self.assertEqual(c.prim.api_key, "test-key-123456")
 
 
+    def test_ephemeris_enabled(self):
+        self.assertTrue(parse_config({}, environ={}).ephemeris.enabled)
+        self.assertFalse(make_config(ephemeris={"enabled": False}).ephemeris.enabled)
+        with self.assertRaises(ConfigError) as ctx:
+            make_config(ephemeris={"enabled": "oui"})
+        self.assertIn("ephemeris.enabled", str(ctx.exception))
+        with self.assertRaises(ConfigError) as ctx:
+            make_config(ephemeris={"rotate_s": 20})
+        self.assertIn("ephemeris.rotate_s", str(ctx.exception))
+
+
 class FileTest(unittest.TestCase):
     def test_missing_file(self):
         with self.assertRaises(ConfigError) as ctx:
@@ -174,6 +185,7 @@ class FileTest(unittest.TestCase):
         self.assertEqual([s.name for s in c.slots], ["Matin", "Soir"])
         self.assertEqual(c.slots[1].panels[1].destination_match, ("Rambouillet", "Verriere"))
         self.assertFalse(c.schedule.weekdays_only)
+        self.assertTrue(c.ephemeris.enabled)
 
     @unittest.skipIf(cfg.tomllib is None, "tomllib nécessite Python 3.11")
     def test_invalid_toml(self):

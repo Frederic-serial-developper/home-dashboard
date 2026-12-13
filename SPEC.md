@@ -74,6 +74,19 @@ Quai est une application de tableau de bord qui tourne en permanence sur un Rasp
 
 **Source** : Open-Meteo (gratuit, sans clé). Rafraîchissement toutes les **10 minutes**.
 
+### 3.2 bis Éphéméride (disposition Ambiance)
+
+- Sous la date, un fait marquant survenu à la date du jour : année en blanc, texte en gris, 3 lignes
+  au plus (hauteur fixe : l'horloge ne bouge pas quand le texte change).
+- Un fait toutes les **20 s**, en fondu ; l'ordre se déduit de l'heure (même fait après un rechargement).
+- Au toucher : panneau avec tous les faits du jour, du plus récent au plus ancien.
+- Texte nettoyé : renvois à l'illustration de Wikipédia retirés (« (photo) », « (tableau) »…),
+  majuscule initiale, point final ; années négatives en « 44 av. J.-C. ».
+- Masqué si `[ephemeris] enabled = false` (réglable dans l'admin) ou si aucun fait n'est disponible.
+
+**Source** : sélection « Éphéméride » de Wikipédia en français
+(`https://fr.wikipedia.org/api/rest_v1/feed/onthisday/selected/MM/JJ`, gratuit, sans clé).
+
 ### 3.3 Transports (visible seulement sur les plages horaires)
 
 #### 3.3.1 Plages horaires
@@ -187,12 +200,13 @@ Proportions : environ 42 % / 58 %.
 │                                      Trains à partir de 17:00│
 │                        14:32                               │
 │                  Mercredi 9 décembre                       │
+│     1889  Inauguration de la tour Eiffel à Paris…          │
 │                                                            │
 │   ☁ 8°  Nuageux  │ Jeu ☀ 9/3 │ Ven 🌧 8/4 │ Sam … │ Dim … │
 └────────────────────────────────────────────────────────────┘
 ```
 
-Grande horloge centrée, météo actuelle et prévisions sur 5 jours en bas.
+Grande horloge centrée, éphéméride sous la date, météo actuelle et prévisions sur 5 jours en bas.
 
 ### 3.5 Interactions tactiles
 
@@ -304,6 +318,7 @@ Jeu d'icônes **SVG dessiné pour l'application** (pas de bibliothèque externe)
 │                                                 │
 │  Chromium (kiosque)  ──HTTP──▶  Serveur Python  │──▶ Open-Meteo
 │  http://localhost:8080          (quai)          │──▶ PRIM IDFM (passages, trafic)
+│                                                 │──▶ Wikipédia (éphéméride)
 │  HTML / CSS / JS                cache mémoire   │
 │                                                 │
 └─────────────────────────────────────────────────┘
@@ -331,6 +346,7 @@ quai/
 │   ├── siri.py                ← lecture des réponses « Prochains passages »
 │   ├── traffic.py             ← lecture des messages info trafic
 │   ├── weather.py             ← service météo + codes météo → libellés/icônes
+│   ├── ephemeris.py           ← éphéméride Wikipédia (faits du jour)
 │   ├── stops.py               ← recherche de l'identifiant d'une gare
 │   ├── http_client.py         ← client HTTP minimal (délai max, gzip, erreurs)
 │   ├── cache.py               ← cache à durée de vie limitée
@@ -394,6 +410,21 @@ Toutes les réponses sont en JSON, avec `Cache-Control: no-store`.
 }
 ```
 
+**`GET /api/ephemeris`**
+
+```json
+{
+  "enabled": true,
+  "date": "2026-12-13",
+  "events": [ { "year": 1642, "year_label": "1642",
+                "text": "Découverte européenne de la Nouvelle-Zélande par le navigateur néerlandais Abel Tasman." } ],
+  "error": null,
+  "source": "Wikipédia"
+}
+```
+
+Désactivée : `{"enabled": false, "date": null, "events": [], "error": null}` (aucun appel à Wikipédia).
+
 **`GET /api/transport`**
 
 ```json
@@ -431,7 +462,7 @@ Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 **`POST /api/admin/update/check`**, **`POST /api/admin/update/install`** — interface d'admin
 (appui long de 1,5 s sur l'heure, ou page `/admin`). Réglages modifiables : `night_mode.enabled`,
 `night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`,
-`schedule.weekdays_only`.
+`schedule.weekdays_only`, `ephemeris.enabled`.
 Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
 lignes concernées (en mode démo : en mémoire seulement). Le texte obtenu est relu et validé avant
 d'être enregistré : s'il n'est pas valide ou ne contient pas les nouvelles valeurs (table en ligne,
@@ -462,6 +493,7 @@ Une seule opération à la fois. Une mise à jour qui touche `deploy/` est noté
 | Source | Durée de cache | Délai max d'appel | En cas d'échec |
 |--------|----------------|-------------------|----------------|
 | Météo | 10 min | 10 s | Dernière valeur + `stale: true` |
+| Éphéméride | 6 h, et nouveau jour = nouvel appel | 10 s | Faits du jour conservés ; sinon module masqué ; nouvel essai après 5 min |
 | Départs | 30 s | 8 s | Dernière valeur + `stale: true` |
 | Info trafic | 2 min | 8 s | Dernière valeur |
 | Identifiant de gare | 30 jours (fichier `.cache/stops.json`) | 15 s | Message d'erreur sur la carte (ou identifiant connu conservé) |
@@ -528,6 +560,9 @@ only_delays = true       # seulement les retards et suppressions
 
 [schedule]
 weekdays_only = false    # true : aucune plage le samedi et le dimanche (heure seule)
+
+[ephemeris]
+enabled = true           # faits marquants du jour sous l'heure (Wikipédia)
 
 # ── Lignes : définies une fois, réutilisées dans les plages ──
 [lines.U]
@@ -606,6 +641,7 @@ Lancement : `python3 -m unittest discover -s tests -v`
 | `siri` | Lecture d'une réponse réelle enregistrée ; filtre ligne + destination ; comparaison sans accents ; repli si la réponse n'a aucun code de ligne, aucun train d'une autre ligne si la ligne attendue est absente ; calcul du retard ; train supprimé ; voie absente ; départs passés écartés ; tri et limite ; réponse vide ou malformée |
 | `traffic` | Perturbation active ; perturbation future ignorée ; niveau `disrupted` / `info` / `normal` ; suppression du HTML ; dédoublonnage ; filtre retards / suppressions |
 | `weather` | Lecture d'une réponse Open-Meteo ; correspondance de tous les codes météo ; icônes jour/nuit ; découpage des 6 prochaines heures à partir de l'heure courante |
+| `ephemeris` | Lecture d'une réponse Wikipédia réelle ; nettoyage du texte (renvois d'illustration, majuscule, point) ; années négatives ; cache par jour ; erreur avec et sans faits déjà reçus ; désactivée → aucun appel |
 | `cache` | Valeur fraîche ; expiration ; conservation de la dernière valeur si erreur |
 | `transport` (service) | Hors plage → aucun appel réseau ; erreur réseau → données conservées + `stale` ; clé absente → message d'erreur ; quota dépassé → espacement des appels |
 | `server` | Chaque route renvoie un JSON valide en mode démo ; fichiers statiques servis ; tentative de sortie du dossier `web/` (`../`) refusée (404) |
@@ -614,7 +650,7 @@ Objectif de couverture : **≥ 90 %** sur `schedule`, `siri`, `traffic`, `weathe
 
 ### 8.2 Tests unitaires JavaScript (`node --test`)
 
-Fonctions de `lib.js` : texte du délai (« 4 min », « À quai », « Départ », « Supprimé »), formatage de date en français, calcul « Partir dans X min », détection du mode nuit, choix du niveau d'alerte. Node n'est utile que sur le poste de développement, pas sur le Pi.
+Fonctions de `lib.js` : texte du délai (« 4 min », « À quai », « Départ », « Supprimé »), formatage de date en français, calcul « Partir dans X min », détection du mode nuit, choix du niveau d'alerte, rotation de l'éphéméride. Node n'est utile que sur le poste de développement, pas sur le Pi.
 
 ### 8.3 Vérification visuelle
 

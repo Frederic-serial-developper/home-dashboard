@@ -5,7 +5,7 @@
 //
 //  Lance deux serveurs de démo (disposition « Trajet » et « Ambiance »),
 //  un navigateur Chromium sans fenêtre, puis enregistre, en 800×480 et
-//  1280×720 : les deux dispositions, le détail météo et le détail d'une ligne.
+//  1280×720 : les deux dispositions, le détail météo, celui d'une ligne et l'éphéméride.
 //  Nécessite Python 3.11+ et un navigateur basé sur Chromium.
 // ─────────────────────────────────────────────────────────────
 import { spawn, spawnSync } from 'node:child_process';
@@ -89,6 +89,7 @@ async function main() {
     ['ambiance', SERVERS.ambient.port, ''],
     ['detail-meteo', SERVERS.commute.port, '?sheet=weather'],
     ['detail-ligne', SERVERS.commute.port, '?sheet=line1'],
+    ['detail-ephemeride', SERVERS.ambient.port, '?sheet=ephemeris'],
   ];
   for (const [w, h] of [[800, 480], [1280, 720]]) {
     await tab.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });

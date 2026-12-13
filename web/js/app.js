@@ -14,6 +14,7 @@ import { icon, installIcons } from './icons.js';
 import { closeAdmin, installAdmin, isAdminOpen, openAdmin } from './admin.js';
 
 const WEATHER_POLL_MS = 60_000;      // le serveur garde la météo 10 min en cache
+const EPHEMERIS_POLL_MS = 10 * 60_000; // les faits ne changent qu'avec la date (cache serveur)
 const CONFIG_POLL_MS = 60_000;       // détecte un redémarrage du serveur (mise à jour)
 const RETRY_MS = 5_000;
 const SHEET_TIMEOUT_MS = 30_000;     // un panneau se referme seul après 30 s
@@ -28,10 +29,11 @@ const state = {
   instance: null,
   weather: null,
   transport: null,
+  ephemeris: null,
   /** Faux si le serveur local ne répond plus (le Pi lui-même a un souci). */
   serverOk: true,
   refreshing: false,
-  /** @type {null | {type: 'weather'} | {type: 'line', index: number}} */
+  /** @type {null | {type: 'weather'} | {type: 'ephemeris'} | {type: 'line', index: number}} */
   sheet: null,
   sheetTimer: 0,
   manualDim: false,
@@ -49,6 +51,7 @@ const state = {
 /** Seule la réponse de la requête la plus récente compte (voir L.createSequencer). */
 const transportRequests = L.createSequencer();
 const weatherRequests = L.createSequencer();
+const ephemerisRequests = L.createSequencer();
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => Array.from(document.querySelectorAll(sel));
@@ -102,6 +105,20 @@ async function loadWeather() {
   }
   renderWeather();
   renderStatus();
+}
+
+/** Éphéméride. Si Wikipédia ne répond plus, le serveur garde les faits du jour déjà reçus. */
+async function loadEphemeris() {
+  const ticket = ephemerisRequests.next();
+  try {
+    const data = await getJson('api/ephemeris');
+    if (!ephemerisRequests.isLatest(ticket)) return;
+    state.ephemeris = data;
+  } catch {
+    // Serveur injoignable : on garde l'affichage ; l'indicateur d'état le signale déjà.
+  }
+  renderEphemeris();
+  if (state.sheet?.type === 'ephemeris') renderSheet();
 }
 
 async function loadTransport() {
@@ -177,7 +194,7 @@ async function forceRefresh() {
       method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
   } catch { /* le statut affichera « Hors ligne » */ }
-  await Promise.all([loadWeather(), loadTransport()]);
+  await Promise.all([loadWeather(), loadTransport(), loadEphemeris()]);
   state.refreshing = false;
   renderStatus();
 }
@@ -188,6 +205,7 @@ function renderAll() {
   renderLayout();
   renderClock();
   renderWeather();
+  renderEphemeris();
   renderLines();
   renderHint();
   renderPeek();
@@ -262,6 +280,30 @@ function renderWeather() {
         <span class="fday__t">${L.formatTemp(d.max)} <small>${L.formatTemp(d.min)}</small></span>
       </div>`).join('')}
     </div>` : weatherPlaceholder());
+}
+
+/** Faits du jour à afficher (vide si l'éphéméride est désactivée ou indisponible). */
+function ephemerisEvents() {
+  const e = state.ephemeris;
+  return e?.enabled ? e.events || [] : [];
+}
+
+/** Disposition Ambiance : un fait à la fois sous la date, qui change toutes les 20 s en fondu. */
+function renderEphemeris() {
+  const el = $('.js-ephem');
+  const events = ephemerisEvents();
+  const index = L.ephemerisIndex(events.length, Date.now());
+  el.hidden = index < 0;
+  if (index < 0) {
+    setHtml(el, '');
+    return;
+  }
+  const event = events[index];
+  // Le contenu n'est remplacé qu'au changement de fait : l'animation d'apparition rejoue alors.
+  setHtml(el, `<span class="ephem__item">
+    <span class="ephem__year">${esc(event.year_label)}</span>
+    <span class="ephem__text">${esc(event.text)}</span>
+  </span>`);
 }
 
 function renderHint() {
@@ -446,6 +488,24 @@ function weatherSheetHtml() {
       <span>Coucher du soleil <b>${esc(w.sun.sunset)}</b></span></div>` : ''}`;
 }
 
+function ephemerisSheetHtml() {
+  const e = state.ephemeris;
+  const events = ephemerisEvents();
+  const day = L.ephemerisDay(e?.date);
+  const title = `<div class="sheet-title"><h2>Éphéméride${day ? ` — ${esc(day)}` : ''}</h2></div>`;
+  if (!events.length) {
+    return `${title}<div class="placeholder">${esc(e?.error || 'Aucun fait pour aujourd\'hui')}</div>`;
+  }
+  return `${title}
+    <ol class="ephd">${events.map((ev) => `
+      <li class="ephd__item">
+        <span class="ephd__year">${esc(ev.year_label)}</span>
+        <span class="ephd__text">${esc(ev.text)}</span>
+      </li>`).join('')}
+    </ol>
+    <p class="ephd__source">Source : ${esc(e.source || 'Wikipédia')}</p>`;
+}
+
 function lineSheetHtml(panel) {
   const nowMs = Date.now();
   const messages = panel.traffic?.messages || [];
@@ -475,6 +535,7 @@ function renderSheet() {
   const open = state.sheet !== null;
   let html = '';
   if (state.sheet?.type === 'weather') html = weatherSheetHtml();
+  if (state.sheet?.type === 'ephemeris') html = ephemerisSheetHtml();
   if (state.sheet?.type === 'line') {
     const panel = state.transport?.active && state.transport.panels[state.sheet.index];
     if (!panel) {
@@ -612,6 +673,7 @@ function onAction(event) {
   if (!target || afterLongPress) return;
   switch (target.dataset.action) {
     case 'weather': openSheet({ type: 'weather' }); break;
+    case 'ephemeris': openSheet({ type: 'ephemeris' }); break;
     case 'line': openSheet({ type: 'line', index: Number(target.dataset.index) }); break;
     case 'dim':
       state.manualDim = !state.manualDim;
@@ -646,7 +708,7 @@ function installInteractions() {
   installAdmin({
     onSaved: async () => {
       await loadConfig();
-      await loadTransport();
+      await Promise.all([loadTransport(), loadEphemeris()]);
       updateNight();
     },
     onRestart: waitForRestart,
@@ -664,6 +726,7 @@ function tick() {
   const now = new Date();
   if (state.peek && now.getTime() >= state.peek.until) endPeek();
   renderClock();
+  renderEphemeris();
   renderLines();
   renderHint();
   renderPeek();
@@ -688,10 +751,11 @@ function tick() {
   setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
 }
 
-/** Paramètre `?sheet=weather` ou `?sheet=line0` : ouvre un panneau (captures d'écran). */
+/** Paramètre `?sheet=weather`, `?sheet=ephemeris` ou `?sheet=line0` : ouvre un panneau (captures d'écran). */
 function openFromUrl() {
   const sheet = new URLSearchParams(window.location.search).get('sheet');
   if (sheet === 'weather') openSheet({ type: 'weather' });
+  if (sheet === 'ephemeris') openSheet({ type: 'ephemeris' });
   const match = /^line(\d)$/.exec(sheet || '');
   if (match) openSheet({ type: 'line', index: Number(match[1]) });
 }
@@ -702,12 +766,13 @@ async function start() {
   renderAll();
   tick();
   await loadConfig();
-  await Promise.all([loadWeather(), loadTransport()]);
+  await Promise.all([loadWeather(), loadTransport(), loadEphemeris()]);
   openFromUrl();
   if (window.location.pathname.endsWith('/admin')) openAdmin();
   const transportMs = (state.config?.refresh?.transport_s || 30) * 1000;
   setInterval(loadTransport, transportMs);
   setInterval(loadWeather, WEATHER_POLL_MS);
+  setInterval(loadEphemeris, EPHEMERIS_POLL_MS);
   setInterval(loadConfig, CONFIG_POLL_MS);
 }
 

@@ -29,6 +29,7 @@ from typing import List, Optional, Tuple
 from . import __version__
 from .admin import AdminService
 from .config import Config, ConfigError, load_config
+from .ephemeris import EphemerisService
 from .demo import DEMO_API_KEY, make_demo_fetch
 from .http_client import HttpError, fetch_json, mask_secret
 from .schedule import FORCE_NONE, find_active_slot
@@ -126,6 +127,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         weather=WeatherService(config, fetch, now),
         transport=TransportService(config, fetch, now, resolver, forced_slot=args.force_slot),
         demo=args.demo,
+        ephemeris=EphemerisService(config, fetch, now),
     )
     try:
         server = create_server(app, config.general.host, config.general.port)

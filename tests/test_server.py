@@ -12,6 +12,7 @@ from helpers import make_config, paris
 
 from quai.demo import DEMO_API_KEY, make_demo_fetch
 from quai.admin import AdminService
+from quai.ephemeris import EphemerisService
 from quai.server import MAX_BODY, QuaiApp, check_content_length, create_server, host_allowed, host_name, is_loopback
 from quai.stops import StopResolver
 from quai.transport import TransportService
@@ -27,6 +28,7 @@ def build_app(now, forced=None):
         weather=WeatherService(config, fetch, clock),
         transport=TransportService(config, fetch, clock, StopResolver(None, fetch), forced),
         demo=True,
+        ephemeris=EphemerisService(config, fetch, clock),
     )
 
 
@@ -92,10 +94,22 @@ class ServerTest(unittest.TestCase):
         self.assertEqual([m["title"] for m in n["traffic"]["messages"]],
                          ["Retards possibles entre Versailles et Rambouillet"])
 
+    def test_ephemeris_route(self):
+        data = self.get_json("/api/ephemeris")
+        self.assertTrue(data["enabled"])
+        self.assertEqual(data["date"], "2026-12-09")
+        self.assertEqual(data["source"], "Wikipédia")
+        first, last = data["events"][0], data["events"][-1]
+        self.assertEqual(first["year_label"], "1969")
+        self.assertNotIn("(photo)", first["text"])
+        self.assertEqual(last["year_label"], "44 av. J.-C.")
+
     def test_health_and_refresh(self):
         health = self.get_json("/api/health")
         self.assertEqual(health["status"], "ok")
         self.assertTrue(health["demo"])
+        self.get_json("/api/ephemeris")
+        self.assertIsNotNone(self.get_json("/api/health")["sources"]["ephemeris"]["last_success"])
         self.assertEqual(self.get_json("/api/refresh", "POST"), {"ok": True})
 
     def test_refresh_requires_json(self):
@@ -170,6 +184,14 @@ class ServerTest(unittest.TestCase):
 
 
 class AmbianceTest(unittest.TestCase):
+    def test_ephemeris_without_service(self):
+        app = build_app(paris(2026, 12, 9, 14, 32))
+        app.ephemeris = None
+        status, _, body = app.handle("GET", "/api/ephemeris")
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(body)["enabled"])
+        self.assertNotIn("ephemeris", app.api_health()["sources"])
+
     def test_outside_slot(self):
         app = build_app(paris(2026, 12, 9, 14, 32))
         status, _, body = app.handle("GET", "/api/transport")
@@ -243,7 +265,7 @@ class HostCheckTest(unittest.TestCase):
     def test_dashboard_works_under_any_name(self):
         # Pas de régression : l'écran reste consultable sous un nom DNS quelconque.
         app = build_app(paris(2026, 12, 9, 7, 38))
-        for path in ("/", "/api/config", "/api/weather", "/api/transport", "/api/health"):
+        for path in ("/", "/api/config", "/api/weather", "/api/transport", "/api/health", "/api/ephemeris"):
             self.assertEqual(app.handle("GET", path, host="ecran.maison", client="192.168.1.30")[0], 200, path)
 
     def test_allowed_hosts_from_config(self):

@@ -345,6 +345,9 @@ function settingsHtml() {
         ${toggleHtml('night_mode.enabled', 'Assombrir la nuit', 'Un toucher rallume l\'écran 60 s', v)}
         ${timeHtml('night_mode.start', 'Début', v, nightOff)}
         ${timeHtml('night_mode.end', 'Fin', v, nightOff)}
+        <h3 class="adm-subhead">Écran d'accueil</h3>
+        ${toggleHtml('ephemeris.enabled', 'Éphéméride',
+    'Faits marquants du jour sous l\'heure (Wikipédia)', v)}
       </section>
       <section class="adm-group">
         <h3>Affichage</h3>

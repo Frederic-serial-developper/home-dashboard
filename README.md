@@ -29,7 +29,7 @@ Raspberry Pi OS Bookworm) suffit. Sur un ordinateur de développement, voir
 | Disposition | Quand | Contenu |
 |-------------|-------|---------|
 | **Trajet** | Pendant une plage horaire (par défaut 06:00–10:00 et 17:00–21:00) | Heure, météo et 6 prochaines heures à gauche ; une carte de départs par ligne à droite |
-| **Ambiance** | Le reste du temps | Grande horloge centrée, météo actuelle et prévisions sur 5 jours, rappel discret « Trains à partir de 17:00 » ; un toucher sur **Voir** affiche pendant 30 s les trains de la plage choisie dans `[preview]` (par défaut, la prochaine) |
+| **Ambiance** | Le reste du temps | Grande horloge centrée, **éphéméride** (un fait marquant du jour), météo actuelle et prévisions sur 5 jours, rappel discret « Trains à partir de 17:00 » ; un toucher sur **Voir** affiche pendant 30 s les trains de la plage choisie dans `[preview]` (par défaut, la prochaine) |
 
 Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou de fin de plage.
 
@@ -43,6 +43,14 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
 - Frise des 6 prochaines heures.
 - **Au toucher** : détail avec les 12 prochaines heures, les 6 prochains jours, le lever et le coucher du soleil.
 - Rafraîchie toutes les 10 minutes.
+
+### Éphéméride (source : Wikipédia en français, gratuite et sans clé)
+- Disposition Ambiance : sous la date, un fait marquant survenu à la date du jour (« 1642 Découverte
+  européenne de la Nouvelle-Zélande… »), qui change toutes les 20 s en fondu.
+- **Au toucher** : la liste complète des faits du jour (une demi-douzaine, choisis par les contributeurs
+  de Wikipédia).
+- Un appel par jour (nouvel essai toutes les 5 min en cas d'échec) ; désactivable dans l'admin
+  ou par `[ephemeris] enabled = false`.
 
 ### Trains (source : API PRIM d'Île-de-France Mobilités, clé gratuite)
 - Une carte par ligne : pastille aux couleurs de la ligne, direction, gare de départ, état du trafic
@@ -78,10 +86,11 @@ Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisa
 (également à l'adresse `/admin`, par exemple depuis un téléphone si `host = "0.0.0.0"`) :
 
 - **Réglages** : mode nuit (activé, début, fin), secondes affichées, filtre info trafic
-  (retards et suppressions seulement), plage du bouton « Voir ». Chaque changement s'applique
+  (retards et suppressions seulement), trains en semaine seulement, éphéméride, plage du bouton
+  « Voir ». Chaque changement s'applique
   tout de suite et est **enregistré dans `config.toml`** (commentaires conservés). En mode démo,
   les changements restent en mémoire.
-- **État** : état de chaque source (météo, départs, info trafic) avec la dernière erreur,
+- **État** : état de chaque source (météo, éphéméride, départs, info trafic) avec la dernière erreur,
   version, durée de fonctionnement, clé PRIM présente ou non, adresse.
 - **Maintenance** : rafraîchir les données, recharger l'écran, redémarrer le service
   (deuxième toucher pour confirmer ; l'écran se recharge tout seul), fermer l'affichage plein
@@ -215,6 +224,7 @@ nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
 | `[preview]` | `slot = "Matin"` : plage affichée par le bouton « Voir » hors plage (vide = la prochaine) |
 | `[schedule]` | `weekdays_only = true` : plages du lundi au vendredi seulement ; le week-end, l'écran reste sur l'heure (par défaut `false` ; modifiable dans l'admin) |
 | `[traffic]` | `only_delays = true` (par défaut) : n'affiche que les messages de retard ou de suppression |
+| `[ephemeris]` | `enabled = false` : masque l'éphéméride de la disposition Ambiance (par défaut `true` ; modifiable dans l'admin) |
 | `[lines.X]` | Une ligne : libellé, identifiant IDFM (`C01741` pour U, `C01736` pour N), couleur |
 | `[[slots]]` | Une plage horaire et ses cartes `[[slots.panels]]` |
 
@@ -412,7 +422,7 @@ node tools/screenshots.mjs                    # résultat dans screenshots/
 node tools/screenshots.mjs --python python3.12  # si python3 est plus ancien que 3.11
 node tools/screenshots.mjs --browser "/chemin/vers/chromium"
 ```
-Les deux dispositions et les deux panneaux de détail, en 800 × 480 et 1280 × 720.
+Les deux dispositions et les panneaux de détail (météo, ligne, éphéméride), en 800 × 480 et 1280 × 720.
 
 ### Organisation du code
 ```
@@ -422,6 +432,7 @@ quai/            serveur Python (bibliothèque standard uniquement)
   siri.py          lecture des « Prochains passages » (SIRI) et filtrage
   traffic.py       lecture des messages d'info trafic
   weather.py       météo Open-Meteo, codes météo → libellés et icônes
+  ephemeris.py     éphéméride Wikipédia (faits marquants du jour)
   stops.py         recherche des identifiants de gares
   transport.py     service transports (cache, erreurs, quota)
   cache.py         cache à durée de vie, conservation en cas d'erreur
@@ -441,6 +452,7 @@ tools/           captures d'écran automatiques
 |-------|---------|
 | `GET /api/config` | Réglages utiles à l'interface (jamais la clé) |
 | `GET /api/weather` | Météo actuelle, heures et jours à venir |
+| `GET /api/ephemeris` | Faits marquants du jour (année, texte), du plus récent au plus ancien |
 | `GET /api/transport` | Plage active, cartes et départs (ou prochaine plage) ; `?slot=Soir` : affiche cette plage à la place de la plage normale (aperçu, changement de direction) |
 | `GET /api/health` | État du serveur et dernier succès de chaque source |
 | `POST /api/refresh` | Force le rafraîchissement de toutes les sources (corps JSON obligatoire, ex. `{}`) |
@@ -450,4 +462,4 @@ tools/           captures d'écran automatiques
 
 ### Licences
 La police [Inter](https://rsms.me/inter/) est distribuée sous licence SIL Open Font License 1.1
-(`web/fonts/LICENSE.txt`). Données : Open-Meteo (CC BY 4.0) et Île-de-France Mobilités (PRIM).
+(`web/fonts/LICENSE.txt`). Données : Open-Meteo (CC BY 4.0), Île-de-France Mobilités (PRIM) et Wikipédia (CC BY-SA 4.0).

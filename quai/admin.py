@@ -1,10 +1,10 @@
 """Réglages modifiables depuis l'interface d'admin, et écriture dans ``config.toml``.
 
 Seuls quelques réglages simples sont exposés (mode nuit, secondes, filtre
-info trafic, plage du bouton « Voir », trains en semaine seulement). Chaque changement est validé, appliqué
-immédiatement à la configuration en mémoire, puis écrit dans ``config.toml``
-par une modification ciblée des lignes concernées : les commentaires et la
-mise en forme du fichier sont conservés.
+info trafic, plage du bouton « Voir », trains en semaine seulement, éphéméride).
+Chaque changement est validé, appliqué immédiatement à la configuration en
+mémoire, puis écrit dans ``config.toml`` par une modification ciblée des lignes
+concernées : les commentaires et la mise en forme du fichier sont conservés.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ SETTINGS: Dict[str, Tuple[str, str, type]] = {
     "traffic.only_delays": ("traffic", "only_delays", bool),
     "preview.slot": ("preview", "slot", str),
     "schedule.weekdays_only": ("schedule", "weekdays_only", bool),
+    "ephemeris.enabled": ("ephemeris", "enabled", bool),
 }
 
 
@@ -48,6 +49,7 @@ def settings_of(config: Config) -> Dict[str, Any]:
             "traffic.only_delays": config.traffic.only_delays,
             "preview.slot": config.preview.slot,
             "schedule.weekdays_only": config.schedule.weekdays_only,
+            "ephemeris.enabled": config.ephemeris.enabled,
         },
         "slots": [slot.name for slot in config.slots],
     }
@@ -62,6 +64,7 @@ def apply_settings(config: Config, changes: Mapping[str, Any]) -> Tuple[Config, 
         raise SettingsError("Aucun réglage à modifier")
     night, general = config.night_mode, config.general
     traffic, preview, schedule = config.traffic, config.preview, config.schedule
+    ephemeris = config.ephemeris
     to_write: Dict[str, Any] = {}
     for key, value in changes.items():
         if key not in SETTINGS:
@@ -86,11 +89,13 @@ def apply_settings(config: Config, changes: Mapping[str, Any]) -> Tuple[Config, 
             preview = dataclasses.replace(preview, slot=value)
         elif key == "schedule.weekdays_only":
             schedule = dataclasses.replace(schedule, weekdays_only=value)
+        elif key == "ephemeris.enabled":
+            ephemeris = dataclasses.replace(ephemeris, enabled=value)
         to_write[key] = value
     if night.start == night.end:
         raise SettingsError("Le début et la fin du mode nuit doivent être différents")
     new = dataclasses.replace(config, night_mode=night, general=general, traffic=traffic, preview=preview,
-                              schedule=schedule)
+                              schedule=schedule, ephemeris=ephemeris)
     return new, to_write
 
 
@@ -244,7 +249,7 @@ def write_settings(path: Path, values: Mapping[str, Any]) -> None:
 
 def source_labels(config: Config) -> Dict[str, str]:
     """Noms lisibles des sources de ``/api/health`` (« Départs La Verrière »…)."""
-    labels: Dict[str, str] = {"weather": "Météo"}
+    labels: Dict[str, str] = {"weather": "Météo", "ephemeris": "Éphéméride (Wikipédia)"}
     for slot in config.slots:
         for panel in slot.panels:
             if panel.stop_area_id:

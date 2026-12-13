@@ -10,6 +10,8 @@ export const PAST_TOLERANCE_MS = 60_000;
 export const TRAIN_DATA_MAX_AGE_MS = 10 * 60_000;
 /** Si le serveur n'a pas encore changé de plage à l'heure prévue, on redemande au plus toutes les 10 s. */
 export const BOUNDARY_RETRY_MS = 10_000;
+/** Durée d'affichage de chaque fait de l'éphéméride avant de passer au suivant. */
+export const EPHEMERIS_ROTATE_MS = 20_000;
 /** Rechargement quotidien de la page (évite toute dérive mémoire du navigateur). */
 export const DAILY_RELOAD = { hour: 3, minute: 30 };
 
@@ -239,6 +241,30 @@ export function boundaryDue(boundaryIso, nowMs, lastAttempt) {
  */
 export function isDailyReloadTime(parts, uptimeMs) {
   return parts.hour === DAILY_RELOAD.hour && parts.minute === DAILY_RELOAD.minute && uptimeMs > 3_600_000;
+}
+
+/**
+ * Fait de l'éphéméride à montrer : on passe au suivant toutes les `periodMs`, en boucle.
+ * Calculé depuis l'horloge (pas de compteur) : le même fait reste affiché d'une seconde à
+ * l'autre, et un rechargement de la page ne fait pas revenir au premier.
+ * @param {number} count nombre de faits
+ * @param {number} nowMs
+ * @param {number} [periodMs]
+ * @returns {number} indice, ou -1 s'il n'y a aucun fait
+ */
+export function ephemerisIndex(count, nowMs, periodMs = EPHEMERIS_ROTATE_MS) {
+  if (!count || count < 1) return -1;
+  return Math.floor(nowMs / periodMs) % count;
+}
+
+/** Titre du panneau de l'éphéméride : « 13 décembre » (date ISO « 2026-12-13 »). Vide si illisible. */
+export function ephemerisDay(isoDate) {
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(isoDate || '');
+  if (!match) return '';
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+  return `${day === 1 ? '1er' : day} ${MONTHS[month - 1]}`;
 }
 
 /**

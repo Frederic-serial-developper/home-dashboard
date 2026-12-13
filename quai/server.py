@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from . import __version__
 from .admin import AdminService, SettingsError, settings_of, source_labels
 from .config import Config
+from .ephemeris import EphemerisService
 from .transport import TransportService
 from .updater import UpdateError
 from .weather import WeatherService
@@ -112,6 +113,7 @@ class QuaiApp:
     web_root: Path = WEB_ROOT
     demo: bool = False
     admin: Optional[AdminService] = None
+    ephemeris: Optional[EphemerisService] = None
     started_at: float = field(default_factory=time.time)
 
     @property
@@ -126,6 +128,8 @@ class QuaiApp:
         self.config = config
         self.transport.reconfigure(config)
         self.weather.reconfigure(config)
+        if self.ephemeris is not None:
+            self.ephemeris.reconfigure(config)
 
     def handle(self, method: str, raw_path: str, body: bytes = b"", content_type: str = "",
                host: str = "localhost", client: str = "127.0.0.1") -> Response:
@@ -151,6 +155,7 @@ class QuaiApp:
             routes: Dict[Tuple[str, str], Callable[[], Any]] = {
                 ("GET", "/api/config"): self.api_config,
                 ("GET", "/api/weather"): self.weather.snapshot,
+                ("GET", "/api/ephemeris"): self.api_ephemeris,
                 ("GET", "/api/transport"): lambda: self.transport.snapshot(preview),
                 ("GET", "/api/health"): self.api_health,
                 ("POST", "/api/refresh"): self.api_refresh,
@@ -263,9 +268,17 @@ class QuaiApp:
             "slots": [slot.name for slot in c.slots],
         }
 
+    def api_ephemeris(self) -> Dict[str, Any]:
+        """Faits marquants du jour (disposition Ambiance)."""
+        if self.ephemeris is None:
+            return {"enabled": False, "date": None, "events": [], "error": None}
+        return self.ephemeris.snapshot()
+
     def api_health(self) -> Dict[str, Any]:
         """État du serveur et de chaque source, pour le diagnostic."""
         sources = {"weather": self.weather.health()}
+        if self.ephemeris is not None and self.config.ephemeris.enabled:
+            sources["ephemeris"] = self.ephemeris.health()
         sources.update(self.transport.health())
         return {
             "status": "ok",
@@ -282,6 +295,8 @@ class QuaiApp:
         """Force le rechargement de toutes les sources (toucher « À jour »)."""
         self.weather.refresh()
         self.transport.refresh()
+        if self.ephemeris is not None:
+            self.ephemeris.refresh()
         return {"ok": True}
 
     def static(self, path: str) -> Response:

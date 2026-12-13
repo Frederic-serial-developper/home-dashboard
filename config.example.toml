@@ -52,6 +52,12 @@ slot = "Matin"
 # false : les plages suivent leur propre liste de jours (days).
 weekdays_only = false
 
+[ephemeris]
+# true : sous l'heure (hors plages), un fait marquant survenu à la date du jour,
+#        qui change toutes les 20 s ; un toucher les affiche tous.
+#        Source : Wikipédia en français (gratuit, sans clé), un appel par jour.
+enabled = true
+
 # ── Lignes : définies une fois, réutilisées dans les plages ──
 [lines.U]
 label = "Ligne U"
