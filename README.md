@@ -421,8 +421,10 @@ Avec un Python plus ancien que 3.11, deux tests de lecture de `config.toml` sont
 node tools/screenshots.mjs                    # résultat dans screenshots/
 node tools/screenshots.mjs --python python3.12  # si python3 est plus ancien que 3.11
 node tools/screenshots.mjs --browser "/chemin/vers/chromium"
+node tools/screenshots.mjs --out docs/captures  # met à jour les captures versionnées
 ```
-Les deux dispositions et les panneaux de détail (météo, ligne, éphéméride), en 800 × 480 et 1280 × 720.
+Les deux dispositions, les panneaux de détail (météo, ligne, éphéméride) et les trois onglets de
+l'admin, en 800 × 480 et 1280 × 720. Les captures du dépôt sont dans [`docs/captures/`](docs/captures/).
 
 ### Organisation du code
 ```

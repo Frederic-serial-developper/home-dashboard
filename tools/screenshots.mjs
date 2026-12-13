@@ -5,7 +5,8 @@
 //
 //  Lance deux serveurs de démo (disposition « Trajet » et « Ambiance »),
 //  un navigateur Chromium sans fenêtre, puis enregistre, en 800×480 et
-//  1280×720 : les deux dispositions, le détail météo, celui d'une ligne et l'éphéméride.
+//  1280×720 : les deux dispositions, le détail météo, celui d'une ligne, l'éphéméride
+//  et les trois onglets de l'admin.
 //  Nécessite Python 3.11+ et un navigateur basé sur Chromium.
 // ─────────────────────────────────────────────────────────────
 import { spawn, spawnSync } from 'node:child_process';
@@ -90,12 +91,23 @@ async function main() {
     ['detail-meteo', SERVERS.commute.port, '?sheet=weather'],
     ['detail-ligne', SERVERS.commute.port, '?sheet=line1'],
     ['detail-ephemeride', SERVERS.ambient.port, '?sheet=ephemeris'],
+    ['admin-reglages', SERVERS.ambient.port, 'admin'],
+    ['admin-etat', SERVERS.ambient.port, 'admin', 'status'],
+    ['admin-maintenance', SERVERS.ambient.port, 'admin', 'maintenance'],
   ];
+  // Onglet de l'admin : toucher simulé sur son bouton.
+  const showAdminTab = (id) => tab.send('Runtime.evaluate', {
+    expression: `document.querySelector('[data-adm="tab"][data-value="${id}"]')?.click()`,
+  });
   for (const [w, h] of [[800, 480], [1280, 720]]) {
     await tab.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-    for (const [name, port, query] of shots) {
+    for (const [name, port, query, adminTab] of shots) {
       await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}/${query}` });
       await sleep(2500); // données chargées + fin des animations
+      if (adminTab) {
+        await showAdminTab(adminTab);
+        await sleep(1500);
+      }
       const { result } = await tab.send('Page.captureScreenshot', { format: 'png' });
       const file = join(outDir, `${name}-${w}x${h}.png`);
       writeFileSync(file, Buffer.from(result.data, 'base64'));
