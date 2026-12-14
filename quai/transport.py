@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
@@ -95,6 +96,8 @@ class TransportService:
         self._warned: Set[Tuple[str, str]] = set()
         #: Plage terminée plus tôt (« tout le monde est rentré ») : nom et heure de fin prévue.
         self._ended: Optional[Tuple[str, datetime]] = None
+        #: Protège ``_ended`` et la création des caches : les requêtes arrivent de plusieurs threads.
+        self._lock = threading.Lock()
 
     # ───────────── Fin anticipée de la plage ─────────────
 
@@ -104,10 +107,11 @@ class TransportService:
 
     def _ended_slot(self, now: datetime) -> Optional[Tuple[str, datetime]]:
         """Fin anticipée encore valable : elle tombe d'elle-même à l'heure de fin prévue."""
-        ended = self._ended
-        if ended is not None and now >= ended[1]:
-            self._ended = ended = None
-        return ended
+        with self._lock:
+            ended = self._ended
+            if ended is not None and now >= ended[1]:
+                self._ended = ended = None
+            return ended
 
     def end_slot(self) -> Optional[Dict[str, str]]:
         """Termine la plage en cours plus tôt : l'écran revient à l'accueil jusqu'à sa fin prévue.
@@ -117,16 +121,22 @@ class TransportService:
         """
         now = self._now()
         active = self._current_slot(now)
-        if active is None or active.forced or self._ended_slot(now) == (active.slot.name, active.ends_at):
+        if active is None or active.forced:
             return None
-        self._ended = (active.slot.name, active.ends_at)
+        wanted = (active.slot.name, active.ends_at)
+        self._ended_slot(now)  # oublie une fin anticipée périmée
+        with self._lock:
+            if self._ended == wanted:
+                return None
+            self._ended = wanted
         log.info("Plage « %s » terminée plus tôt (fin prévue %s)", active.slot.name, active.ends_at.strftime("%H:%M"))
         return {"name": active.slot.name, "ends_at": active.ends_at.strftime("%H:%M")}
 
     def resume_slot(self) -> Optional[Dict[str, str]]:
         """Annule la fin anticipée ; renvoie la plage reprise, ou ``None`` s'il n'y en avait pas."""
         ended = self._ended_slot(self._now())
-        self._ended = None
+        with self._lock:
+            self._ended = None
         if ended is None:
             return None
         log.info("Plage « %s » reprise", ended[0])
@@ -183,7 +193,9 @@ class TransportService:
 
     def refresh(self) -> None:
         """Force le rechargement de toutes les sources au prochain accès."""
-        for cache in list(self._departures.values()) + list(self._traffic.values()):
+        with self._lock:
+            caches = list(self._departures.values()) + list(self._traffic.values())
+        for cache in caches:
             cache.invalidate()
 
     def reconfigure(self, config: Config) -> None:
@@ -203,8 +215,10 @@ class TransportService:
             }
 
         # Copies : une requête d'un autre thread peut ajouter une gare pendant le parcours.
-        sources = {f"departures:{k}": describe(c) for k, c in list(self._departures.items())}
-        sources.update({f"traffic:{k}": describe(c) for k, c in list(self._traffic.items())})
+        with self._lock:
+            departures, traffic = list(self._departures.items()), list(self._traffic.items())
+        sources = {f"departures:{k}": describe(c) for k, c in departures}
+        sources.update({f"traffic:{k}": describe(c) for k, c in traffic})
         return sources
 
     # ───────────── Construction d'une carte ─────────────
@@ -257,8 +271,12 @@ class TransportService:
             now=now,
             limit=DETAIL_LIMIT,
         )
-        if (not parsed.line_filter_applied or not parsed.line_seen) and (stop_id, line.line_ref) not in self._warned:
-            self._warned.add((stop_id, line.line_ref))
+        warn_key = (stop_id, line.line_ref)
+        if parsed.line_filter_applied and parsed.line_seen:
+            # Problème résolu : s'il revient, le journal le signalera de nouveau.
+            self._warned.discard(warn_key)
+        elif warn_key not in self._warned:
+            self._warned.add(warn_key)
             if not parsed.line_filter_applied:
                 log.warning("Aucun code de ligne dans la réponse pour %s : filtre par destination seul.",
                             panel.station)
@@ -276,9 +294,11 @@ class TransportService:
         return data
 
     def _traffic_report(self, line: LineConfig, now: datetime) -> Optional[Dict[str, Any]]:
-        cache = self._traffic.get(line.line_ref)
-        if cache is None:
-            cache = self._traffic[line.line_ref] = TtlCache(self._config.refresh.traffic_s, **self._cache_kwargs)
+        with self._lock:
+            cache = self._traffic.get(line.line_ref)
+            if cache is None:
+                cache = self._traffic[line.line_ref] = TtlCache(self._config.refresh.traffic_s,
+                                                                **self._cache_kwargs)
 
         def load() -> Any:
             payload = self._fetch(line_reports_url(self._config.prim.base_url, line.line_ref),
@@ -299,10 +319,12 @@ class TransportService:
         return {"apikey": self._config.prim.api_key}
 
     def _departures_cache(self, stop_id: str) -> TtlCache[List[Departure]]:
-        cache = self._departures.get(stop_id)
-        if cache is None:
-            cache = self._departures[stop_id] = TtlCache(self._config.refresh.transport_s, **self._cache_kwargs)
-        return cache
+        with self._lock:
+            cache = self._departures.get(stop_id)
+            if cache is None:
+                cache = self._departures[stop_id] = TtlCache(self._config.refresh.transport_s,
+                                                             **self._cache_kwargs)
+            return cache
 
     def _load_departures(self, stop_id: str) -> List[Departure]:
         payload = self._fetch(stop_monitoring_url(self._config.prim.base_url, stop_id), self._headers(), 8.0)

@@ -1,5 +1,8 @@
 """Tests du service transports avec faux appels réseau et heure figée."""
 
+import copy
+import json
+import logging
 import threading
 import time
 import unittest
@@ -61,6 +64,38 @@ class BackgroundRefreshTest(unittest.TestCase):
         for cache in list(svc._departures.values()) + list(svc._traffic.values()):
             self.assertTrue(cache.wait_refresh(5))
         self.assertEqual(fetch.count("stop-monitoring"), 2)
+
+
+class LineWarningTest(unittest.TestCase):
+    """« Aucun train de la ligne » : signalé une fois, puis de nouveau s'il revient après être résolu."""
+
+    def test_warning_again_after_recovery(self):
+        full = load_fixture("stop_monitoring_la_verriere.json")
+        without_u = copy.deepcopy(full)
+        for delivery in without_u["Siri"]["ServiceDelivery"]["StopMonitoringDelivery"]:
+            delivery["MonitoredStopVisit"] = [
+                v for v in delivery["MonitoredStopVisit"]
+                if "C01741" not in json.dumps(v["MonitoredVehicleJourney"].get("LineRef"))]
+        current = {"payload": without_u}
+        data = routes()
+        data["stop-monitoring"] = lambda: current["payload"]
+        svc, _, clock = service(fetch=FakeFetch(data))
+
+        def warnings():
+            with self.assertLogs("quai.transport", "WARNING") as logs:
+                svc.snapshot()
+                logging.getLogger("quai.transport").warning("fin")
+            return [line for line in logs.output if "Aucun train de la ligne U" in line]
+
+        self.assertEqual(len(warnings()), 1)
+        clock.advance(60)
+        self.assertEqual(warnings(), [], "pas répété tant que le problème dure")
+        current["payload"] = full
+        clock.advance(60)
+        self.assertEqual(warnings(), [])
+        current["payload"] = without_u
+        clock.advance(60)
+        self.assertEqual(len(warnings()), 1, "signalé de nouveau quand il revient")
 
 
 class EndSlotTest(unittest.TestCase):
