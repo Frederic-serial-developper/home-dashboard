@@ -445,6 +445,26 @@ class PhoneTest(unittest.TestCase):
         status, data = self.call("POST", "/api/admin/remote", {"action": "formater"}, token=token)
         self.assertEqual((status, data["error"]), (400, "Commande inconnue"))
 
+    def test_end_and_resume_slot(self):
+        token = self.pair()
+        after = self.app.remote.last_id
+        status, _ = self.call("POST", "/api/admin/remote", {"action": "end_slot"}, token=token)
+        self.assertEqual(status, 200)
+        (event,) = self.app.remote.wait(after, timeout=0)["events"]
+        self.assertEqual((event["action"], event["by"]), ("end_slot", "Téléphone de Fred"))
+        _, data = self.call("GET", "/api/transport")
+        self.assertEqual((data["active"], data["ended"]["name"]), (False, "Matin"))
+        status, data = self.call("POST", "/api/admin/remote", {"action": "end_slot"}, token=token)
+        self.assertEqual((status, data["error"]), (400, "Aucune plage de trains en cours"))
+        # L'écran du Pi lui-même peut reprendre la plage (bouton « Reprendre »).
+        status, _ = self.call("POST", "/api/admin/remote", {"action": "resume_slot"}, client="127.0.0.1")
+        self.assertEqual(status, 200)
+        self.assertTrue(self.call("GET", "/api/transport")[1]["active"])
+        status, data = self.call("POST", "/api/admin/remote", {"action": "resume_slot"}, token=token)
+        self.assertEqual((status, data["error"]), (400, "Aucune plage à reprendre"))
+        # Un appareil non associé ne peut pas terminer la plage.
+        self.assertEqual(self.call("POST", "/api/admin/remote", {"action": "end_slot"})[0], 403)
+
     def test_screen_events_only_on_the_pi(self):
         self.app.remote.command("peek")
         status, data = self.call("GET", "/api/screen/events?after=0&wait=0")

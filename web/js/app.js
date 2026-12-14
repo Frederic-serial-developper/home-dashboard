@@ -189,6 +189,24 @@ function switchDirection() {
   loadTransport();
 }
 
+/** Envoie une commande au serveur comme le ferait le téléphone (l'écran en reçoit l'écho). */
+async function postRemote(action) {
+  const response = await fetch('api/admin/remote', {
+    method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+}
+
+/** Bouton « Terminer » (tout le monde est rentré) ou « Reprendre » : plage de trains finie plus tôt, ou pas. */
+async function setSlotEnded(ended) {
+  state.peek = null;
+  try {
+    await postRemote(ended ? 'end_slot' : 'resume_slot');
+  } catch { /* plage déjà finie, ou serveur injoignable : le rechargement montre l'état réel */ }
+  await loadTransport();
+}
+
 function endPeek() {
   if (!state.peek) return;
   state.peek = null;
@@ -222,6 +240,7 @@ function screenState() {
     peek: preview ? t.slot.name : '',
     slot: t?.active && !preview ? (t.slot?.name || '') : '',
     hint: t && !t.active ? L.nextSlotText(t.next_slot, new Date(), tz()) : '',
+    ended: t?.ended?.name || '',
   };
 }
 
@@ -303,6 +322,15 @@ function runRemoteCommand(action, value) {
     case 'refresh':
       forceRefresh();
       return 'Données rafraîchies';
+    case 'end_slot':
+      // Le serveur a déjà terminé la plage : l'écran n'a qu'à recharger les trains.
+      state.peek = null;
+      loadTransport();
+      return 'Trains terminés pour cette plage';
+    case 'resume_slot':
+      state.peek = null;
+      loadTransport();
+      return 'Trains réaffichés';
     case 'reload':
       window.location.reload();
       return '';
@@ -449,9 +477,19 @@ function renderTheme() {
 
 function renderHint() {
   const t = state.transport;
-  const text = t && !t.active ? L.nextSlotText(t.next_slot, new Date(), tz()) : '';
   const hint = $('.js-hint');
+  if (t && !t.active && t.ended) {
+    // Plage terminée plus tôt : on peut la reprendre (erreur, quelqu'un repart…).
+    hint.hidden = false;
+    hint.dataset.action = 'resume-slot';
+    hint.setAttribute('aria-label', 'Réafficher les trains');
+    setHtml(hint, `<span>${esc(L.endedText(t.ended))}</span><span class="ambient__cta">Reprendre</span>`);
+    return;
+  }
+  const text = t && !t.active ? L.nextSlotText(t.next_slot, new Date(), tz()) : '';
   hint.hidden = !text;
+  hint.dataset.action = 'peek';
+  hint.setAttribute('aria-label', 'Afficher les trains pendant 30 secondes');
   const cta = state.config?.preview_slot ? `Voir ${esc(state.config.preview_slot)}` : 'Voir';
   setHtml(hint, text ? `<span>${esc(text)}</span><span class="ambient__cta">${cta}</span>` : '');
 }
@@ -465,6 +503,9 @@ function renderPeek() {
   const left = preview ? Math.max(0, Math.ceil((state.peek.until - Date.now()) / 1000)) : 0;
   setHtml(el, preview ? `<span>Aperçu ${esc(state.transport.slot.name)}</span><b>Retour · ${left} s</b>` : '');
   $('.js-switch').hidden = !state.transport?.active || (state.config?.slots || []).length < 2;
+  // « Terminer » : seulement sur la vraie plage en cours (ni aperçu, ni plage forcée au démarrage).
+  const slot = state.transport?.active ? state.transport.slot : null;
+  $('.js-end').hidden = !slot || slot.preview || slot.forced || !!state.peek;
 }
 
 /** Indicateur global : vert « À jour », orange « Données de 14:20 », rouge « Hors ligne ». */
@@ -828,6 +869,8 @@ function onAction(event) {
     case 'peek': startPeek(); break;
     case 'unpeek': endPeek(); break;
     case 'switch': switchDirection(); break;
+    case 'end-slot': setSlotEnded(true); break;
+    case 'resume-slot': setSlotEnded(false); break;
     case 'close': closeSheet(); break;
     default: break;
   }

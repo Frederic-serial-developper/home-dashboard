@@ -46,6 +46,7 @@ const ICONS = {
   train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M9 21l-2-4M15 21l2-4"/><circle cx="9" cy="14" r=".6"/><circle cx="15" cy="14" r=".6"/>',
   back: '<path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
   switch: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
+  home: '<path d="M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5"/>',
   sun: '<path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>',
@@ -336,6 +337,7 @@ async function revoke(id) {
 const REMOTE_DONE = {
   peek: 'Trains affichés sur l\'écran', unpeek: 'Retour à l\'affichage normal', switch: 'Direction changée',
   refresh: 'Données rafraîchies', reload: 'Écran rechargé',
+  end_slot: 'Trains terminés, écran d\'accueil', resume_slot: 'Trains réaffichés',
 };
 
 async function sendRemote(action, value) {
@@ -704,6 +706,7 @@ function remoteHtml() {
   let mode;
   if (!screen?.connected) mode = 'Écran injoignable : vérifiez qu\'il est allumé';
   else if (screen.peek) mode = `Aperçu ${screen.peek} · 30 s`;
+  else if (screen.ended) mode = `Écran d'accueil · trains ${screen.ended} terminés plus tôt`;
   else if (commute) mode = `Trajet${screen.slot ? ` · ${screen.slot}` : ''}`;
   else mode = `Écran d'accueil${screen.hint ? ` · ${screen.hint.toLowerCase()}` : ''}`;
   const w = admin.weather?.current;
@@ -711,10 +714,19 @@ function remoteHtml() {
   const btn = (action, icon, label, hint, { cls = '', value, disabled = false } = {}) => `
     <button class="rc-btn tap${cls}" data-adm="remote" data-action="${action}"${value === undefined ? '' : ` data-value="${value}"`}
       ${off || disabled || admin.sending ? 'disabled' : ''}>${svg(icon)}<span>${esc(label)}<small>${esc(hint)}</small></span></button>`;
-  const main = screen?.peek
-    ? btn('unpeek', 'back', 'Revenir à l\'affichage normal', `Fin de l'aperçu ${screen.peek}`, { cls: ' rc-btn--wide rc-btn--hot' })
-    : btn('peek', 'train', 'Voir les trains', commute ? 'Déjà affichés sur l\'écran' : 'Affiche la plage choisie pendant 30 s',
-      { cls: ' rc-btn--wide rc-btn--hot', disabled: commute });
+  const wide = { cls: ' rc-btn--wide rc-btn--hot' };
+  let main;
+  if (screen?.peek) {
+    main = btn('unpeek', 'back', 'Revenir à l\'affichage normal', `Fin de l'aperçu ${screen.peek}`, wide);
+  } else if (commute) {
+    // Tout le monde est rentré : écran d'accueil jusqu'à la fin de la plage.
+    main = btn('end_slot', 'home', 'Terminer les trains',
+      `Écran d'accueil jusqu'à la fin de la plage${screen.slot ? ` ${screen.slot}` : ''}`, wide);
+  } else if (screen?.ended) {
+    main = btn('resume_slot', 'train', 'Reprendre les trains', `Réaffiche la plage ${screen.ended}`, wide);
+  } else {
+    main = btn('peek', 'train', 'Voir les trains', 'Affiche la plage choisie pendant 30 s', wide);
+  }
   const slots = settings.slots || [];
   const lock = readOnly() ? `<div class="adm-lock"><b>Ce téléphone n'est pas associé</b>
     Sur l'écran du Pi : appui long sur l'heure, puis <b>Admin › Téléphones › Associer un téléphone</b>,

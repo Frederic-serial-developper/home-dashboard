@@ -65,6 +65,9 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
 - **Au toucher** : détail avec jusqu'à 8 départs et le texte complet des messages d'info trafic.
 - **Bouton ⇄ Direction** : affiche pendant 30 s la plage suivante (ex. « Soir » pendant « Matin »), donc
   l'autre sens ; « Retour » ou un second toucher revient à l'affichage normal.
+- **Bouton ⌂ Terminer** : tout le monde est rentré, les trains ne servent plus. L'écran revient à
+  l'accueil jusqu'à la fin prévue de la plage (« Trains Soir terminés plus tôt · Reprendre ») ; la plage
+  suivante s'affiche normalement. Aussi depuis le téléphone (**Terminer les trains**).
 - Départs rafraîchis toutes les 30 s, info trafic toutes les 2 min, **uniquement pendant les plages horaires**
   (en dehors, aucun appel n'est fait).
 
@@ -129,7 +132,7 @@ La page du téléphone (`http://raspberry.local:8080/telephone`) a quatre onglet
 
 | Onglet | Contenu |
 |--------|---------|
-| **Télécommande** | Ce qu'affiche l'écran (« Écran d'accueil · trains à partir de 17:00 », « Aperçu Soir »…) et la météo ; **Voir les trains** (30 s, ou retour à l'affichage normal), **Direction**, **Assombrir / Rallumer**, **Rafraîchir**, **Recharger** l'écran ; thème de l'écran (carrousel de vignettes) ; plage du bouton « Voir » |
+| **Télécommande** | Ce qu'affiche l'écran (« Écran d'accueil · trains à partir de 17:00 », « Aperçu Soir »…) et la météo ; **Voir les trains** (30 s, ou retour à l'affichage normal), **Terminer les trains** pendant une plage (puis **Reprendre les trains**), **Direction**, **Assombrir / Rallumer**, **Rafraîchir**, **Recharger** l'écran ; thème de l'écran (carrousel de vignettes) ; plage du bouton « Voir » |
 | **Réglages** | Le thème de l'écran (carrousel de vignettes), puis les mêmes réglages que sur l'écran |
 | **État** | Les mêmes informations que sur l'écran |
 | **Maintenance** | Rafraîchir les données, recharger l'écran, redémarrer le service, mettre à jour depuis git. « Fermer l'affichage » reste réservé à l'écran |
@@ -534,7 +537,7 @@ tools/           captures d'écran automatiques
 | `GET /api/admin` | Réglages modifiables, état des sources, informations système |
 | `POST /api/admin/settings` | `{"changes": {"night_mode.start": "22:30", …}}` : applique et enregistre (JSON obligatoire) |
 | `POST /api/admin/restart` | Redémarre le serveur (même processus, mêmes options) |
-| `POST /api/admin/remote` | Télécommande : `{"action": "peek"}` (aussi `unpeek`, `switch`, `refresh`, `reload`, ou `dim` avec `"value": true/false`) |
+| `POST /api/admin/remote` | Télécommande : `{"action": "peek"}` (aussi `unpeek`, `switch`, `refresh`, `reload`, `end_slot` / `resume_slot` pour terminer la plage en cours plus tôt ou la reprendre, ou `dim` avec `"value": true/false`) |
 | `POST /api/admin/pair/start`, `…/pair/cancel` | Écran du Pi : affiche ou annule un code d'association (adresse du QR code) |
 | `POST /api/admin/phones/revoke` | Écran du Pi : `{"id": "…"}` retire un téléphone |
 | `POST /api/phone/pair` | Téléphone : `{"code": "…", "name": "…"}` échange le code contre une clé (en-tête `X-Quai-Phone` ensuite) |

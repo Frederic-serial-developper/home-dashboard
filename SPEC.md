@@ -155,6 +155,17 @@ Une carte par ligne, empilées verticalement.
   bouton « Retour · 24 s » ; revenir sur la plage normale met fin à l'aperçu.
 - Côté API : `GET /api/transport?slot=<nom>` remplace la plage active (`slot.preview = true`) ; `/api/config` liste les plages (`slots`).
 
+**Fin anticipée de la plage** (« tout le monde est rentré »)
+
+- Bouton « ⌂ Terminer » à côté de « ⇄ Direction » (masqué pendant un aperçu et pour une plage forcée
+  par `--force-slot`) ; sur le téléphone, « Terminer les trains » remplace « Voir les trains » pendant une plage.
+- L'écran passe à la disposition Ambiance jusqu'à l'heure de fin prévue de la plage, puis tout redevient
+  normal : la plage suivante s'affiche à son heure. Le rappel du haut devient « Trains Soir terminés plus tôt ·
+  Reprendre » (téléphone : « Reprendre les trains ») pour annuler.
+- L'état est tenu par le serveur (`POST /api/admin/remote` avec `end_slot` / `resume_slot`, depuis l'écran du
+  Pi ou un téléphone associé) : l'écran et les téléphones voient la même chose. Il est perdu au redémarrage du
+  service, et la plage réapparaît alors.
+
 **Sources** :
 - Prochains passages : API PRIM d'Île-de-France Mobilités « Prochains passages — requête unitaire » (`stop-monitoring`), interrogée par zone d'arrêt (`STIF:StopArea:SP:<ZdAId>:`), comme l'exige IDFM pour les données SNCF depuis le 13/03/2025.
 - Info trafic : API PRIM « Calculateur IDFM — Messages info trafic v2 » (`line_reports`).
@@ -485,7 +496,7 @@ Désactivée : `{"enabled": false, "date": null, "events": [], "error": null}` (
       "line": "U", "label": "Ligne U", "color": "#B90845",
       "station": "La Verrière", "direction": "La Défense",
       "walk_minutes": 0,
-      "traffic": { "level": "normal", "messages": [] },
+      "traffic": { "level": "normal", "messages": [], "upcoming": [] },
       "departures": [
         { "expected": "2026-12-09T07:42:00+01:00",
           "aimed": "2026-12-09T07:42:00+01:00",
@@ -501,6 +512,8 @@ Désactivée : `{"enabled": false, "date": null, "events": [], "error": null}` (
 ```
 
 Hors plage : `"active": false`, `"panels": []`, `"next_slot": { "name": "Soir", "starts_at": "17:00" }`.
+Plage terminée plus tôt : de même, avec `"ended": { "name": "Soir", "ends_at": "21:00", "ends_at_iso": "…" }`
+(sinon `"ended": null`).
 
 Valeurs possibles de `status` : `on_time`, `delayed`, `cancelled`, `unknown`.
 Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.

@@ -288,7 +288,12 @@ class QuaiApp:
                 log.info("Fermeture de l'affichage demandée depuis l'admin")
                 return _json(self.admin.close_kiosk())
             if path == "/api/admin/remote":
-                self.remote.command(data.get("action"), data.get("value"), by)
+                action = data.get("action")
+                if action == "end_slot" and self.transport.end_slot() is None:
+                    raise RemoteError("Aucune plage de trains en cours")
+                if action == "resume_slot" and self.transport.resume_slot() is None:
+                    raise RemoteError("Aucune plage à reprendre")
+                self.remote.command(action, data.get("value"), by)
                 return _json({"ok": True, "screen": self.remote.screen()})
             if path == "/api/admin/pair/start":
                 return _json(self.start_pairing())

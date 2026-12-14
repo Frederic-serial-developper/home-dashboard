@@ -200,6 +200,11 @@ export function nextSlotText(nextSlot, now, timeZone) {
   return `Trains ${WEEKDAYS_LONG[b.weekday]} à partir de ${hm}`;
 }
 
+/** Plage terminée plus tôt : « Trains Soir terminés plus tôt ». */
+export function endedText(ended) {
+  return ended ? `Trains ${ended.name} terminés plus tôt` : '';
+}
+
 /** Vrai si une donnée datée de `iso` a plus de `maxAgeMs`. */
 export function isOlderThan(iso, nowMs, maxAgeMs) {
   return !!iso && nowMs - Date.parse(iso) > maxAgeMs;

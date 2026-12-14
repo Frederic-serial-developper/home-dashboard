@@ -17,7 +17,7 @@ from collections import deque
 from typing import Any, Callable, Deque, Dict, List, Mapping, Optional
 
 #: Commandes que l'écran sait exécuter.
-ACTIONS = ("peek", "unpeek", "switch", "dim", "refresh", "reload")
+ACTIONS = ("peek", "unpeek", "switch", "dim", "refresh", "reload", "end_slot", "resume_slot")
 #: Durée maximale d'attente d'une requête de l'écran.
 WAIT_S = 25.0
 #: L'écran est considéré comme déconnecté s'il ne s'est pas manifesté depuis ce délai.
@@ -25,7 +25,7 @@ SCREEN_TIMEOUT_S = WAIT_S + 15
 #: Événements gardés pour un écran qui se reconnecte juste après une coupure.
 HISTORY = 50
 #: Champs d'état que l'écran peut transmettre, et leur longueur maximale.
-SCREEN_FIELDS = {"layout": 16, "dimmed": 1, "peek": 40, "slot": 40, "hint": 80}
+SCREEN_FIELDS = {"layout": 16, "dimmed": 1, "peek": 40, "slot": 40, "hint": 80, "ended": 40}
 
 
 class RemoteError(ValueError):

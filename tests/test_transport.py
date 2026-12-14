@@ -28,6 +28,47 @@ def service(now=MORNING, fetch=None, config=None, forced=None, clock=None):
     return TransportService(config, fetch, fixed_now(now), resolver, forced, cache_clock=clock), fetch, clock
 
 
+class EndSlotTest(unittest.TestCase):
+    """Plage terminée plus tôt (« tout le monde est rentré ») depuis l'écran ou le téléphone."""
+
+    def test_end_then_resume(self):
+        now = [MORNING]
+        fetch = FakeFetch(routes())
+        svc = TransportService(make_config(), fetch, lambda: now[0], StopResolver(None, fetch), None,
+                               cache_clock=FakeClock())
+        self.assertEqual(svc.end_slot(), {"name": "Matin", "ends_at": "10:00"})
+        data = svc.snapshot()
+        self.assertFalse(data["active"])
+        self.assertEqual(data["panels"], [])
+        self.assertEqual((data["ended"]["name"], data["ended"]["ends_at"]), ("Matin", "10:00"))
+        self.assertEqual(data["next_slot"]["name"], "Soir")
+        # L'aperçu reste possible, y compris celui de la plage terminée.
+        self.assertTrue(svc.snapshot(preview="Matin")["slot"]["preview"])
+        self.assertEqual(svc.resume_slot(), {"name": "Matin", "ends_at": "10:00"})
+        data = svc.snapshot()
+        self.assertTrue(data["active"])
+        self.assertIsNone(data["ended"])
+        self.assertIsNone(svc.resume_slot())
+
+    def test_end_expires_with_the_slot(self):
+        now = [MORNING]
+        fetch = FakeFetch(routes())
+        svc = TransportService(make_config(), fetch, lambda: now[0], StopResolver(None, fetch), None,
+                               cache_clock=FakeClock())
+        svc.end_slot()
+        now[0] = paris(2026, 12, 9, 10, 0)
+        self.assertIsNone(svc.snapshot()["ended"])
+        # Le soir, la plage suivante s'affiche normalement, et le lendemain matin aussi.
+        now[0] = paris(2026, 12, 9, 17, 30)
+        self.assertTrue(svc.snapshot()["active"])
+        now[0] = paris(2026, 12, 10, 7, 0)
+        self.assertTrue(svc.snapshot()["active"])
+
+    def test_nothing_to_end(self):
+        self.assertIsNone(service(AFTERNOON)[0].end_slot())
+        self.assertIsNone(service(AFTERNOON, forced="Matin")[0].end_slot())
+
+
 class OutsideSlotTest(unittest.TestCase):
     def test_no_network_call_outside_slot(self):
         svc, fetch, _ = service(AFTERNOON)

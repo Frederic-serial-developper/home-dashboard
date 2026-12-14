@@ -53,7 +53,7 @@ class RemoteHubTest(unittest.TestCase):
         hub.wait(-1, timeout=0, screen={"layout": "ambient", "dimmed": "1", "hint": "Trains à partir de 17:00",
                                         "peek": "", "slot": "", "autre": "ignoré"})
         self.assertEqual(hub.screen(), {"connected": True, "layout": "ambient", "dimmed": True, "peek": "",
-                                        "slot": "", "hint": "Trains à partir de 17:00"})
+                                        "slot": "", "hint": "Trains à partir de 17:00", "ended": ""})
         clock.advance(SCREEN_TIMEOUT_S + 1)
         self.assertFalse(hub.screen()["connected"])
 

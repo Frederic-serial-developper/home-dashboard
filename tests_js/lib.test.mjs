@@ -81,6 +81,11 @@ test("choix du niveau d'alerte", () => {
   assert.deepEqual(L.trafficInfo('normal', []), { cls: 'ok', text: 'Trafic normal' });
 });
 
+test('plage terminée plus tôt', () => {
+  assert.equal(L.endedText({ name: 'Soir', ends_at: '21:00' }), 'Trains Soir terminés plus tôt');
+  assert.equal(L.endedText(null), '');
+});
+
 test('rappel de la prochaine plage', () => {
   const now = new Date(NOW);
   const slot = (iso) => ({ name: 'X', starts_at: '', starts_at_iso: iso });

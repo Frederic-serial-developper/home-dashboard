@@ -17,7 +17,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from .cache import CacheResult, TtlCache
 from .config import Config, LineConfig, PanelConfig
 from .http_client import FetchJson, HttpError, RateLimited, build_url
-from .schedule import find_active_slot, find_next_slot
+from .schedule import ActiveSlot, find_active_slot, find_next_slot
 from .siri import Departure, SiriError, all_departures, filter_departures, summarize
 from .stops import StopNotFound, StopResolver
 from .traffic import parse_line_reports
@@ -88,6 +88,44 @@ class TransportService:
         self._departures: Dict[str, TtlCache[List[Departure]]] = {}
         self._traffic: Dict[str, TtlCache[Any]] = {}
         self._warned: Set[Tuple[str, str]] = set()
+        #: Plage terminée plus tôt (« tout le monde est rentré ») : nom et heure de fin prévue.
+        self._ended: Optional[Tuple[str, datetime]] = None
+
+    # ───────────── Fin anticipée de la plage ─────────────
+
+    def _current_slot(self, now: datetime) -> Optional[ActiveSlot]:
+        """Plage en cours d'après l'horaire, sans tenir compte d'une fin anticipée."""
+        return find_active_slot(self._config.slots, now, self._forced, self._config.schedule.weekdays_only)
+
+    def _ended_slot(self, now: datetime) -> Optional[Tuple[str, datetime]]:
+        """Fin anticipée encore valable : elle tombe d'elle-même à l'heure de fin prévue."""
+        ended = self._ended
+        if ended is not None and now >= ended[1]:
+            self._ended = ended = None
+        return ended
+
+    def end_slot(self) -> Optional[Dict[str, str]]:
+        """Termine la plage en cours plus tôt : l'écran revient à l'accueil jusqu'à sa fin prévue.
+
+        Renvoie la plage terminée (``name``, ``ends_at``), ou ``None`` s'il n'y en a pas
+        (hors plage, plage déjà terminée, ou plage forcée par ``--force-slot``).
+        """
+        now = self._now()
+        active = self._current_slot(now)
+        if active is None or active.forced or self._ended_slot(now) == (active.slot.name, active.ends_at):
+            return None
+        self._ended = (active.slot.name, active.ends_at)
+        log.info("Plage « %s » terminée plus tôt (fin prévue %s)", active.slot.name, active.ends_at.strftime("%H:%M"))
+        return {"name": active.slot.name, "ends_at": active.ends_at.strftime("%H:%M")}
+
+    def resume_slot(self) -> Optional[Dict[str, str]]:
+        """Annule la fin anticipée ; renvoie la plage reprise, ou ``None`` s'il n'y en avait pas."""
+        ended = self._ended_slot(self._now())
+        self._ended = None
+        if ended is None:
+            return None
+        log.info("Plage « %s » reprise", ended[0])
+        return {"name": ended[0], "ends_at": ended[1].strftime("%H:%M")}
 
     # ───────────── Réponse principale ─────────────
 
@@ -100,7 +138,14 @@ class TransportService:
         """
         now = self._now()
         weekdays_only = self._config.schedule.weekdays_only
-        active = find_active_slot(self._config.slots, now, self._forced, weekdays_only)
+        active = self._current_slot(now)
+        ended = self._ended_slot(now)
+        ended_info = None
+        if active is not None and ended is not None and not active.forced \
+                and (active.slot.name, active.ends_at) == ended:
+            ended_info = {"name": ended[0], "ends_at": ended[1].strftime("%H:%M"),
+                          "ends_at_iso": ended[1].isoformat()}
+            active = None
         is_preview = False
         if preview:
             wanted = find_active_slot(self._config.slots, now, preview)
@@ -118,6 +163,7 @@ class TransportService:
                     "starts_at_iso": upcoming.starts_at.isoformat(),
                 },
                 "panels": [],
+                "ended": ended_info,
             }
         return {
             "updated_at": now.isoformat(),
@@ -127,6 +173,7 @@ class TransportService:
                      "preview": is_preview},
             "next_slot": None,
             "panels": [self._panel(panel, now) for panel in active.slot.panels],
+            "ended": ended_info,
         }
 
     def refresh(self) -> None:
