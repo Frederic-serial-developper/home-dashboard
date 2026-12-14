@@ -486,8 +486,12 @@ Pour simuler l'écran, réglez la fenêtre du navigateur sur 800 × 480 ou 1280 
 python3.12 -m unittest discover -s tests -v  # tests Python (bibliothèque standard)
 node --test 'tests_js/*.test.mjs'            # tests JavaScript (Node 20+, poste de développement)
 ```
-Avec un Python plus ancien que 3.11, deux tests de lecture de `config.toml` sont ignorés
-(*skipped*) et le serveur ne démarre pas : vérifier `python3.12 --version`.
+Avec un Python plus ancien que 3.11, une quinzaine de tests sont ignorés (*skipped*), dont ceux
+qui vérifient l'écriture de `config.toml` depuis l'admin, et le serveur ne démarre pas : lancer
+les tests avec `python3.12` (pas le `python3` de macOS, en 3.9) et vérifier qu'aucun n'est
+ignoré hors tests de déploiement.
+Les tests JavaScript se lancent avec le motif entre guillemets : `node --test tests_js/` (dossier
+seul) échoue sous Node 24.
 
 ### Captures d'écran automatiques
 ```bash
