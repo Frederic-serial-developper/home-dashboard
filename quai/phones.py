@@ -19,14 +19,14 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import secrets
-import tempfile
 import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from .fileio import atomic_write_text
 
 log = logging.getLogger(__name__)
 
@@ -198,15 +198,7 @@ class PhoneRegistry:
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            fd, tmp = tempfile.mkstemp(prefix=".phones-", suffix=".json", dir=str(self.path.parent))
-            try:
-                os.chmod(tmp, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                    json.dump({"phones": [asdict(p) for p in self._phones]}, handle, ensure_ascii=False, indent=1)
-                os.replace(tmp, self.path)
-            except BaseException:
-                if os.path.exists(tmp):
-                    os.unlink(tmp)
-                raise
+            text = json.dumps({"phones": [asdict(p) for p in self._phones]}, ensure_ascii=False, indent=1)
+            atomic_write_text(self.path, text, mode=0o600)
         except OSError as exc:
             log.warning("Impossible d'enregistrer les téléphones : %s", exc)

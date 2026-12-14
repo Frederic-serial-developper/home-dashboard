@@ -26,6 +26,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from .fileio import atomic_write_text
+
 log = logging.getLogger(__name__)
 
 FETCH_TIMEOUT_S = 30
@@ -193,7 +195,7 @@ class Updater:
     def _write_state(self, data: Dict[str, Any]) -> None:
         try:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
-            self.state_file.write_text(json.dumps(data), encoding="utf-8")
+            atomic_write_text(self.state_file, json.dumps(data))
         except OSError as exc:
             log.warning("Impossible d'écrire %s : %s", self.state_file, exc)
 

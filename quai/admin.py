@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import re
-import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
 from .config import THEME_NAMES, THEMES, Config, normalize_theme, ConfigError, parse_clock, parse_config, tomllib
+from .fileio import atomic_write_text
 from .updater import Updater
 
 #: Réglage → (section TOML, clé TOML, type attendu).
@@ -267,17 +266,9 @@ def write_settings(path: Path, values: Mapping[str, Any]) -> None:
         section, key, _ = SETTINGS[name]
         text = set_toml_value(text, section, key, value)
     check_written(text, values)
-    fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".toml", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        if path.exists():
-            os.chmod(tmp, path.stat().st_mode & 0o777)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
+    # Fichier temporaire, fsync puis remplacement : une coupure de courant ne laisse
+    # jamais un config.toml vide (le service ne redémarrerait plus).
+    atomic_write_text(path, text, mode=None if path.exists() else 0o600)
 
 
 def source_labels(config: Config) -> Dict[str, str]:

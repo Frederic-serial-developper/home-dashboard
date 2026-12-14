@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from .fileio import atomic_write_text
 from .http_client import FetchJson, HttpError, build_url
 from .siri import normalize
 
@@ -142,10 +143,8 @@ class StopResolver:
             return
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._path.with_suffix(".tmp")
             data = {k: {"id": v[0], "resolved_at": v[1]} for k, v in self._known.items()}
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-            tmp.replace(self._path)
+            atomic_write_text(self._path, json.dumps(data, ensure_ascii=False, indent=2))
         except OSError as exc:
             log.warning("Impossible d'écrire %s : %s", self._path, exc)
 
