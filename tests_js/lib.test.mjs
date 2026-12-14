@@ -79,6 +79,10 @@ test("choix du niveau d'alerte", () => {
     { cls: 'warn', text: 'Perturbation prévue à 22:57' });
   assert.deepEqual(L.trafficInfo('disrupted', [works]), { cls: 'bad', text: 'Perturbé' });
   assert.deepEqual(L.trafficInfo('normal', []), { cls: 'ok', text: 'Trafic normal' });
+  // Le lendemain (fenêtre de 12 h) : « demain » évite de croire que c'est ce matin.
+  assert.equal(L.upcomingText({ ...works, start: '05:00', tomorrow: true }), 'Travaux prévus demain à 05:00');
+  assert.equal(L.upcomingText({ ...works, works: false, start: '05:00', tomorrow: true }),
+    'Perturbation prévue demain à 05:00');
 });
 
 test('plage terminée plus tôt', () => {

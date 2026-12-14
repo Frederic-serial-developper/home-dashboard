@@ -124,7 +124,8 @@ Une carte par ligne, empilées verticalement.
   - point vert + « Trafic normal » ;
   - point orange + « Travaux prévus à 22:57 » (ou « Perturbation prévue à … ») quand le trafic est
     normal mais qu'une perturbation commence dans les 12 heures (mêmes filtres, pannes d'équipement
-    exclues) ; son message apparaît dans le détail de la ligne ;
+    exclues) ; « demain à 05:00 » si elle commence le lendemain ; heures Navitia lues à l'heure de
+    Paris quel que soit le fuseau de l'écran ; son message apparaît dans le détail de la ligne ;
   - point orange + « Info trafic » (retards, ou travaux et information si `only_delays = false`) ;
   - point rouge + « Perturbé » (trafic interrompu ou fortement perturbé).
 

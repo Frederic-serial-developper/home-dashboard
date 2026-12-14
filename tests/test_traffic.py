@@ -1,6 +1,7 @@
 """Tests de quai.traffic sur une réponse « Messages info trafic » enregistrée."""
 
 import unittest
+from zoneinfo import ZoneInfo
 
 from helpers import load_fixture, paris
 
@@ -150,6 +151,49 @@ class TrafficTest(unittest.TestCase):
     def test_malformed(self):
         with self.assertRaises(ValueError):
             parse_line_reports([], NOW)
+
+    def test_upcoming_tomorrow_is_flagged(self):
+        # À 19:19, des travaux qui commencent à 05:00 le lendemain : « prévus demain à 05:00 ».
+        evening = paris(2026, 12, 14, 19, 19)
+        works = {"status": "future", "cause": "travaux",
+                 "application_periods": [{"begin": "20261215T050000", "end": "20261215T060000"}],
+                 "messages": [{"text": "Travaux : trains supprimés"}]}
+        tonight = {"status": "future", "severity": {"effect": "NO_SERVICE"},
+                   "application_periods": [{"begin": "20261214T225700", "end": "20261215T010000"}],
+                   "messages": [{"text": "Trafic interrompu ce soir"}]}
+        report = parse_line_reports({"disruptions": [works, tonight]}, evening)
+        self.assertEqual([(u.start, u.tomorrow) for u in report.upcoming], [("22:57", False), ("05:00", True)])
+        self.assertTrue(report.to_dict()["upcoming"][1]["tomorrow"])
+
+    def test_navitia_times_are_paris_time(self):
+        # Écran réglé sur un autre fuseau : les heures Navitia restent celles de Paris.
+        london_now = NOW.astimezone(ZoneInfo("Europe/London"))  # 06:38 à Londres, 07:38 à Paris
+        current = {"application_periods": [{"begin": "20261209T070000", "end": "20261209T080000"}],
+                   "messages": [{"text": "Incident en cours"}]}
+        self.assertTrue(is_active(current, london_now))
+        later = {"status": "future", "severity": {"effect": "NO_SERVICE"},
+                 "application_periods": [{"begin": "20261209T090000", "end": "20261209T100000"}],
+                 "messages": [{"text": "Trafic interrompu à 9 h"}]}
+        report = parse_line_reports({"disruptions": [later]}, london_now)
+        self.assertEqual(report.upcoming[0].start, "08:00", "affiché à l'heure de l'écran")
+
+    def test_malformed_disruptions_are_skipped_not_fatal(self):
+        good = {"status": "active", "severity": {"effect": "NO_SERVICE"},
+                "messages": [{"text": "Trafic interrompu", "channel": {"types": ["web"]}}]}
+        odd = [
+            {"status": None, "application_periods": ["20261209T070000", None, 3]},
+            {"status": "active", "severity": "bloquante", "tags": "Ascenseur",
+             "messages": ["texte", None, {"text": "Message", "channel": "web"}]},
+            {"status": "active", "messages": {"text": "pas une liste"}},
+            {"status": "future", "application_periods": [{"begin": 20261209, "end": None}]},
+            "pas un objet",
+        ]
+        report = parse_line_reports({"disruptions": [good, *odd]}, NOW, only_delays=True)
+        self.assertEqual(report.level, DISRUPTED)
+        self.assertIn("Trafic interrompu", [m.text for m in report.messages])
+        report = parse_line_reports({"disruptions": [good, *odd]}, NOW)
+        self.assertIn("Message", [m.text for m in report.messages])
+        self.assertEqual(parse_line_reports({"disruptions": "rien"}, NOW).level, NORMAL)
 
 
 if __name__ == "__main__":

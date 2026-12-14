@@ -179,9 +179,10 @@ export function trafficInfo(level, upcoming = []) {
   }
 }
 
-/** « Travaux prévus à 22:57 » / « Perturbation prévue à 22:57 ». */
+/** « Travaux prévus à 22:57 » / « Perturbation prévue demain à 05:00 ». */
 export function upcomingText(upcoming) {
-  return `${upcoming.works ? 'Travaux prévus' : 'Perturbation prévue'} à ${upcoming.start}`;
+  const when = upcoming.tomorrow ? 'demain à' : 'à';
+  return `${upcoming.works ? 'Travaux prévus' : 'Perturbation prévue'} ${when} ${upcoming.start}`;
 }
 
 /**

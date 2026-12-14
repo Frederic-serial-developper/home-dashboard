@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 from .siri import normalize
 
@@ -55,6 +56,8 @@ WORKS_WORDS = ("travaux",)
 EQUIPMENT_TAG_WORDS = ("ascenseur", "escalator", "escalier")
 #: Une perturbation à venir est annoncée si elle commence dans ce délai.
 UPCOMING_WINDOW = timedelta(hours=12)
+#: Fuseau des heures Navitia d'IDFM (``application_periods``), quel que soit celui de l'écran.
+NAVITIA_TZ = ZoneInfo("Europe/Paris")
 
 
 @dataclass(frozen=True)
@@ -78,10 +81,11 @@ class UpcomingDisruption:
     level: str
     start: str  # heure locale « HH:MM »
     works: bool  # travaux programmés
+    tomorrow: bool = False  # commence le lendemain (« prévus demain à 05:00 »)
 
     def to_dict(self) -> Dict[str, Any]:
         return {"title": self.title, "text": self.text, "level": self.level,
-                "start": self.start, "works": self.works}
+                "start": self.start, "works": self.works, "tomorrow": self.tomorrow}
 
 
 @dataclass(frozen=True)
@@ -128,11 +132,32 @@ def strip_html(html_text: str) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def _parse_navitia_time(text: Optional[str]) -> Optional[datetime]:
+def _parse_navitia_time(text: Any) -> Optional[datetime]:
+    if not isinstance(text, str):
+        return None
     try:
-        return datetime.strptime(text or "", "%Y%m%dT%H%M%S")
+        return datetime.strptime(text, "%Y%m%dT%H%M%S")
     except ValueError:
         return None
+
+
+def _navitia_now(now: datetime) -> datetime:
+    """``now`` à l'heure de Paris, sans fuseau : comparable aux heures Navitia."""
+    return now.astimezone(NAVITIA_TZ).replace(tzinfo=None) if now.tzinfo else now
+
+
+def _periods(disruption: Dict[str, Any]) -> List[Dict[str, Any]]:
+    periods = disruption.get("application_periods")
+    return [p for p in periods if isinstance(p, dict)] if isinstance(periods, list) else []
+
+
+def _dict(node: Any) -> Dict[str, Any]:
+    return node if isinstance(node, dict) else {}
+
+
+def _messages(disruption: Dict[str, Any]) -> List[Dict[str, Any]]:
+    messages = disruption.get("messages")
+    return [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
 
 
 def is_active(disruption: Dict[str, Any], now: datetime) -> bool:
@@ -144,8 +169,8 @@ def is_active(disruption: Dict[str, Any], now: datetime) -> bool:
     status = disruption.get("status")
     if status:
         return status == "active"
-    local_now = now.replace(tzinfo=None)
-    for period in disruption.get("application_periods") or []:
+    local_now = _navitia_now(now)
+    for period in _periods(disruption):
         begin = _parse_navitia_time(period.get("begin"))
         end = _parse_navitia_time(period.get("end"))
         if begin and begin <= local_now and (end is None or local_now < end):
@@ -154,10 +179,9 @@ def is_active(disruption: Dict[str, Any], now: datetime) -> bool:
 
 
 def next_start(disruption: Dict[str, Any], now: datetime) -> Optional[datetime]:
-    """Début (heure locale) de la prochaine période d'application, après ``now``."""
-    local_now = now.replace(tzinfo=None)
-    starts = [begin for period in disruption.get("application_periods") or []
-              if isinstance(period, dict)
+    """Début (heure de Paris, sans fuseau) de la prochaine période d'application, après ``now``."""
+    local_now = _navitia_now(now)
+    starts = [begin for period in _periods(disruption)
               for begin in [_parse_navitia_time(period.get("begin"))]
               if begin and begin > local_now]
     return min(starts, default=None)
@@ -168,14 +192,14 @@ def is_works(disruption: Dict[str, Any]) -> bool:
     context = normalize(f"{disruption.get('cause', '')} {disruption.get('category', '')}")
     if any(word in context for word in WORKS_WORDS):
         return True
-    text = normalize(" ".join(strip_html(str(m.get("text", "")))
-                              for m in disruption.get("messages") or [] if isinstance(m, dict)))
+    text = normalize(" ".join(strip_html(str(m.get("text", ""))) for m in _messages(disruption)))
     return "travaux" in text
 
 
 def is_equipment_outage(disruption: Dict[str, Any]) -> bool:
     """Vrai si la perturbation concerne un équipement en gare (ascenseur, escalier mécanique…)."""
-    tags = normalize(" ".join(str(t) for t in disruption.get("tags") or []))
+    tags = disruption.get("tags")
+    tags = normalize(" ".join(str(t) for t in tags) if isinstance(tags, list) else "")
     return any(word in tags for word in EQUIPMENT_TAG_WORDS)
 
 
@@ -186,7 +210,7 @@ def disruption_level(disruption: Dict[str, Any]) -> str:
     """
     if is_equipment_outage(disruption):
         return INFO
-    severity = disruption.get("severity") or {}
+    severity = _dict(disruption.get("severity"))
     if str(severity.get("effect", "")).upper() in DISRUPTED_EFFECTS:
         return DISRUPTED
     name = normalize(str(severity.get("name", "")))
@@ -207,26 +231,26 @@ def is_delay_or_cancellation(disruption: Dict[str, Any]) -> bool:
     """
     if is_equipment_outage(disruption):
         return False
-    severity = disruption.get("severity") or {}
+    severity = _dict(disruption.get("severity"))
     if str(severity.get("effect", "")).upper() in DELAY_EFFECTS:
         return True
     context = normalize(f"{disruption.get('cause', '')} {disruption.get('category', '')}")
     if any(word in context for word in WORKS_WORDS):
         return False
-    text = normalize(" ".join(strip_html(str(m.get("text", "")))
-                              for m in disruption.get("messages") or [] if isinstance(m, dict)))
+    text = normalize(" ".join(strip_html(str(m.get("text", ""))) for m in _messages(disruption)))
     return any(keyword in text for keyword in DELAY_KEYWORDS)
 
 
 def _messages_by_channel(disruption: Dict[str, Any]) -> Tuple[str, str]:
     """Renvoie (titre, texte) à partir des messages de la perturbation."""
     title, text, fallback = "", "", ""
-    for message in disruption.get("messages") or []:
+    for message in _messages(disruption):
         content = strip_html(str(message.get("text", "")))
         if not content:
             continue
-        channel = message.get("channel") or {}
-        types = [str(t).lower() for t in channel.get("types") or []]
+        channel = _dict(message.get("channel"))
+        types = channel.get("types")
+        types = [str(t).lower() for t in types] if isinstance(types, list) else []
         name = normalize(str(channel.get("name", "")))
         if not title and ("title" in types or "titre" in name):
             title = content
@@ -238,6 +262,13 @@ def _messages_by_channel(disruption: Dict[str, Any]) -> Tuple[str, str]:
     if not title:
         title = text.split("\n", 1)[0][:120]
     return title, text
+
+
+def _display_time(navitia_time: datetime, now: datetime) -> datetime:
+    """Heure Navitia (Paris) convertie dans le fuseau de ``now``, pour l'affichage."""
+    if now.tzinfo is None:
+        return navitia_time
+    return navitia_time.replace(tzinfo=NAVITIA_TZ).astimezone(now.tzinfo)
 
 
 def parse_line_reports(payload: Any, now: datetime, only_delays: bool = False) -> TrafficReport:
@@ -253,15 +284,19 @@ def parse_line_reports(payload: Any, now: datetime, only_delays: bool = False) -
     """
     if not isinstance(payload, dict):
         raise ValueError("Réponse info trafic inattendue")
+    disruptions = payload.get("disruptions")
+    if not isinstance(disruptions, list):
+        disruptions = []
+    navitia_now = _navitia_now(now)
     seen = set()
     messages: List[TrafficMessage] = []
     upcoming: List[Tuple[datetime, UpcomingDisruption]] = []
-    for disruption in payload.get("disruptions") or []:
+    for disruption in disruptions:
         if not isinstance(disruption, dict):
             continue
         active = is_active(disruption, now)
         start = None if active else next_start(disruption, now)
-        if not active and (start is None or start - now.replace(tzinfo=None) > UPCOMING_WINDOW
+        if not active and (start is None or start - navitia_now > UPCOMING_WINDOW
                            or disruption.get("status") == "past" or is_equipment_outage(disruption)):
             continue
         if only_delays and not is_delay_or_cancellation(disruption):
@@ -275,8 +310,9 @@ def parse_line_reports(payload: Any, now: datetime, only_delays: bool = False) -
         if active:
             messages.append(TrafficMessage(title, text, level))
         else:
-            upcoming.append((start, UpcomingDisruption(title, text, level, start.strftime("%H:%M"),
-                                                       is_works(disruption))))
+            shown = _display_time(start, now)
+            upcoming.append((start, UpcomingDisruption(title, text, level, shown.strftime("%H:%M"),
+                                                       is_works(disruption), shown.date() > now.date())))
     messages.sort(key=lambda m: -_RANK[m.level])
     upcoming.sort(key=lambda item: item[0])
     level = messages[0].level if messages else NORMAL
