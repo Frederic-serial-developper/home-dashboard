@@ -189,7 +189,14 @@ class PhoneRegistry:
             return [Phone(str(d["id"]), clean_name(d["name"]), str(d["token_sha256"]),
                           float(d["created_at"]), float(d["last_seen"])) for d in data.get("phones", [])]
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            log.warning("Liste des téléphones illisible (%s) : aucun téléphone associé", exc)
+            # Mis de côté plutôt qu'écrasé au prochain enregistrement : il reste récupérable.
+            backup = self.path.with_name(f"{self.path.name}.illisible")
+            try:
+                self.path.replace(backup)
+                kept = f", fichier gardé sous {backup.name}"
+            except OSError:
+                kept = ""
+            log.warning("Liste des téléphones illisible (%s) : aucun téléphone associé%s", exc, kept)
             return []
 
     def _save(self) -> None:

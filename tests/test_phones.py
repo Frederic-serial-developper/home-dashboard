@@ -111,6 +111,21 @@ class FileTest(unittest.TestCase):
             with self.assertLogs("quai.phones", "WARNING"):
                 self.assertEqual(PhoneRegistry(path).list(), [])
 
+    def test_unreadable_file_is_kept_aside_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "phones.json"
+            path.write_text("{pas du json", encoding="utf-8")
+            with self.assertLogs("quai.phones", "WARNING") as logs:
+                reg = PhoneRegistry(path)
+            self.assertIn("phones.json.illisible", logs.output[0])
+            backup = Path(tmp) / "phones.json.illisible"
+            self.assertEqual(backup.read_text(encoding="utf-8"), "{pas du json")
+            # Une nouvelle association n'efface pas l'ancien fichier.
+            code, _ = reg.start_pairing()
+            reg.pair(code, "B")
+            self.assertEqual(backup.read_text(encoding="utf-8"), "{pas du json")
+            self.assertEqual(len(json.loads(path.read_text(encoding="utf-8"))["phones"]), 1)
+
     def test_last_seen_saved_only_now_and_then(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "phones.json"
