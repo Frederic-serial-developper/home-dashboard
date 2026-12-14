@@ -194,14 +194,18 @@ class WeatherService:
 
     :param fetch: fonction de téléchargement (remplaçable dans les tests).
     :param now: horloge renvoyant l'heure courante avec fuseau.
+    :param refresh_wait_s: rechargement en arrière-plan (voir :class:`~quai.cache.TtlCache`).
     """
 
     def __init__(self, config: Config, fetch: FetchJson, now: Callable[[], datetime],
-                 cache_clock: Optional[Callable[[], float]] = None) -> None:
+                 cache_clock: Optional[Callable[[], float]] = None,
+                 refresh_wait_s: Optional[float] = None) -> None:
         self._config = config
         self._fetch = fetch
         self._now = now
-        kwargs = {"clock": cache_clock} if cache_clock else {}
+        kwargs: Dict[str, Any] = {"clock": cache_clock} if cache_clock else {}
+        if refresh_wait_s is not None:
+            kwargs["wait_s"] = refresh_wait_s
         # Après un échec, nouvel essai au bout d'une minute plutôt que 10.
         self._cache: TtlCache[Any] = TtlCache(config.refresh.weather_s, retry_s=60, **kwargs)
 

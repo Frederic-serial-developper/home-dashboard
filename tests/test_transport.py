@@ -1,5 +1,7 @@
 """Tests du service transports avec faux appels réseau et heure figée."""
 
+import threading
+import time
 import unittest
 
 from helpers import FakeClock, FakeFetch, fixed_now, load_fixture, make_config, paris
@@ -26,6 +28,39 @@ def service(now=MORNING, fetch=None, config=None, forced=None, clock=None):
     config = config or make_config()
     resolver = StopResolver(None, fetch, clock=clock)
     return TransportService(config, fetch, fixed_now(now), resolver, forced, cache_clock=clock), fetch, clock
+
+
+class BackgroundRefreshTest(unittest.TestCase):
+    """Réseau lent : l'écran garde ses départs au lieu d'attendre jusqu'à 8 s par source."""
+
+    def test_slow_network_does_not_block_snapshot(self):
+        gate = threading.Event()
+        data = routes()
+        slow = {"on": False}
+
+        def maybe_slow(payload):
+            def respond():
+                if slow["on"]:
+                    gate.wait(5)
+                return payload
+            return respond
+
+        fetch = FakeFetch({k: maybe_slow(v) for k, v in data.items()})
+        clock = FakeClock()
+        svc = TransportService(make_config(), fetch, fixed_now(MORNING), StopResolver(None, fetch, clock=clock),
+                               None, cache_clock=clock, refresh_wait_s=0.05)
+        first = svc.snapshot()
+        self.assertTrue(first["panels"][0]["departures"])
+        clock.advance(3600)  # toutes les données ont expiré
+        slow["on"] = True
+        started = time.monotonic()
+        second = svc.snapshot()
+        self.assertLess(time.monotonic() - started, 2.0)
+        self.assertEqual(second["panels"][0]["departures"], first["panels"][0]["departures"])
+        gate.set()
+        for cache in list(svc._departures.values()) + list(svc._traffic.values()):
+            self.assertTrue(cache.wait_refresh(5))
+        self.assertEqual(fetch.count("stop-monitoring"), 2)
 
 
 class EndSlotTest(unittest.TestCase):

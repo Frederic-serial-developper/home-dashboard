@@ -1,6 +1,7 @@
 """Tests de quai.cache : fraîcheur, expiration, conservation, espacement 429."""
 
 import threading
+import time
 import unittest
 
 from helpers import FakeClock
@@ -114,6 +115,85 @@ class TtlCacheTest(unittest.TestCase):
         for t in threads:
             t.join()
         self.assertEqual(len(calls), 1)
+
+
+class BackgroundRefreshTest(unittest.TestCase):
+    """Valeur expirée rechargée en arrière-plan : une source lente ne bloque plus la requête."""
+
+    def setUp(self):
+        self.clock = FakeClock()
+        self.cache = TtlCache(30, clock=self.clock, wait_s=0.05)
+        self.gate = threading.Event()
+        self.calls = 0
+        self.error = None
+
+    def loader(self):
+        self.calls += 1
+        if self.calls > 1:
+            self.gate.wait(5)  # réseau lent pour les rechargements
+        if self.error:
+            raise self.error
+        return self.calls
+
+    def expire(self):
+        self.cache.get(self.loader)  # premier chargement : sur place
+        self.clock.advance(30)
+
+    def test_first_load_is_synchronous(self):
+        self.assertEqual(self.cache.get(self.loader).value, 1)
+
+    def test_slow_refresh_returns_previous_value_quickly(self):
+        self.expire()
+        started = time.monotonic()
+        result = self.cache.get(self.loader)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(result.value, 1)
+        self.assertFalse(result.stale)
+        self.gate.set()
+        self.assertTrue(self.cache.wait_refresh(5))
+        self.assertEqual(self.cache.get(self.loader).value, 2)
+        self.assertEqual(self.calls, 2)
+
+    def test_fast_refresh_is_returned_at_once(self):
+        self.expire()
+        self.gate.set()
+        cache = TtlCache(30, clock=self.clock, wait_s=2)
+        cache.get(lambda: "ancien")
+        self.clock.advance(30)
+        self.assertEqual(cache.get(lambda: "nouveau").value, "nouveau")
+
+    def test_single_background_call_for_concurrent_requests(self):
+        self.expire()
+        for _ in range(5):
+            self.assertEqual(self.cache.get(self.loader).value, 1)
+        self.gate.set()
+        self.cache.wait_refresh(5)
+        self.assertEqual(self.calls, 2, "un seul rechargement en cours à la fois")
+
+    def test_background_error_keeps_value(self):
+        self.expire()
+        self.error = HttpError("panne")
+        self.gate.set()
+        self.cache.get(self.loader)
+        self.cache.wait_refresh(5)
+        result = self.cache.get(self.loader)
+        self.assertEqual(result.value, 1)
+        self.assertTrue(result.stale)
+        self.assertEqual(self.calls, 2, "nouvel essai seulement après retry_s")
+
+    def test_background_rate_limit_backs_off(self):
+        self.expire()
+        self.error = RateLimited("quota", status=429)
+        self.gate.set()
+        self.cache.get(self.loader)
+        self.cache.wait_refresh(5)
+        self.assertTrue(self.cache.peek().rate_limited)
+        self.clock.advance(59)
+        self.cache.get(self.loader)
+        self.assertEqual(self.calls, 2)
+
+    def test_wait_refresh_without_refresh(self):
+        self.assertTrue(self.cache.wait_refresh(0))
 
 
 if __name__ == "__main__":

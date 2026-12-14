@@ -68,6 +68,8 @@ class TransportService:
     :param resolver: recherche des identifiants de gare.
     :param forced_slot: nom d'une plage à afficher quelle que soit l'heure.
     :param cache_clock: horloge des caches (epoch), pour les tests.
+    :param refresh_wait_s: rechargement en arrière-plan des données expirées, avec ce
+        délai d'attente maximal (voir :class:`~quai.cache.TtlCache`) ; ``None`` : sur place.
     """
 
     def __init__(
@@ -78,13 +80,16 @@ class TransportService:
         resolver: StopResolver,
         forced_slot: Optional[str] = None,
         cache_clock: Optional[Callable[[], float]] = None,
+        refresh_wait_s: Optional[float] = None,
     ) -> None:
         self._config = config
         self._fetch = fetch
         self._now = now
         self._resolver = resolver
         self._forced = forced_slot
-        self._cache_kwargs = {"clock": cache_clock} if cache_clock else {}
+        self._cache_kwargs: Dict[str, Any] = {"clock": cache_clock} if cache_clock else {}
+        if refresh_wait_s is not None:
+            self._cache_kwargs["wait_s"] = refresh_wait_s
         self._departures: Dict[str, TtlCache[List[Departure]]] = {}
         self._traffic: Dict[str, TtlCache[Any]] = {}
         self._warned: Set[Tuple[str, str]] = set()

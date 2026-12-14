@@ -93,14 +93,18 @@ class EphemerisService:
 
     :param fetch: fonction de téléchargement (remplaçable dans les tests).
     :param now: horloge renvoyant l'heure courante avec fuseau.
+    :param refresh_wait_s: rechargement en arrière-plan (voir :class:`~quai.cache.TtlCache`).
     """
 
     def __init__(self, config: Config, fetch: FetchJson, now: Callable[[], datetime],
-                 cache_clock: Optional[Callable[[], float]] = None) -> None:
+                 cache_clock: Optional[Callable[[], float]] = None,
+                 refresh_wait_s: Optional[float] = None) -> None:
         self._config = config
         self._fetch = fetch
         self._now = now
-        self._cache_kwargs = {"clock": cache_clock} if cache_clock else {}
+        self._cache_kwargs: Dict[str, Any] = {"clock": cache_clock} if cache_clock else {}
+        if refresh_wait_s is not None:
+            self._cache_kwargs["wait_s"] = refresh_wait_s
         self._lock = threading.Lock()
         self._day: Optional[date] = None
         self._cache: TtlCache[List[Dict[str, Any]]] = self._new_cache()
