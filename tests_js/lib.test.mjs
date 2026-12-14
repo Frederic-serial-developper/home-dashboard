@@ -323,3 +323,76 @@ test('retour arrière automatique annoncé dans l\'admin', () => {
     'La version abc1234 ne démarrait pas : retour automatique à def5678.');
   assert.equal(L.rollbackText(null), '');
 });
+
+test('Palettes : cascade limitée pour les longs textes', () => {
+  assert.deepEqual(L.splitCascade('LA PRISE DE LA BASTILLE'), { words: ['LA', 'PRISE', 'DE', 'LA', 'BASTILLE'], rest: '' });
+  // 2 + 5 + 2 = 9 lettres ≤ 10 ; « LA » dépasserait : le reste apparaît d'un bloc, mots entiers.
+  assert.deepEqual(L.splitCascade('LA PRISE DE LA BASTILLE', 10), { words: ['LA', 'PRISE', 'DE'], rest: 'LA BASTILLE' });
+  // Un premier mot plus long que la limite reste animé (jamais de texte vide).
+  assert.deepEqual(L.splitCascade('ANTICONSTITUTIONNELLEMENT OUI', 5), { words: ['ANTICONSTITUTIONNELLEMENT'], rest: 'OUI' });
+  assert.deepEqual(L.splitCascade('', 5), { words: [''], rest: '' });
+  // Accents comptés comme une lettre.
+  assert.deepEqual(L.splitCascade('ÉTÉ ÉTÉ', 6), { words: ['ÉTÉ', 'ÉTÉ'], rest: '' });
+});
+
+/** Faux fetch : répond après `delayMs`, ou jamais ; respecte le signal d'annulation comme un navigateur. */
+function fakeFetch(delayMs, body = '{"ok":true}', status = 200) {
+  return (url, { signal } = {}) => new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const timer = delayMs === null ? null : setTimeout(() => resolve({
+      ok: status < 400, status, text: async () => body,
+    }), delayMs);
+    signal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }, { once: true });
+  });
+}
+
+test('requête : réponse lue sous le délai', async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = fakeFetch(5, '{"a":1}', 404);
+  try {
+    const response = await L.fetchWithTimeout('api/x', { timeoutMs: 1000 });
+    assert.equal(response.ok, false);
+    assert.equal(response.status, 404);
+    assert.deepEqual(response.json(), { a: 1 });
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test('requête : un serveur bloqué ne bloque plus l\'écran', async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = fakeFetch(null);
+  try {
+    await assert.rejects(L.fetchWithTimeout('api/x', { timeoutMs: 20 }), { name: 'TimeoutError' });
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test('requête : annulation par l\'appelant (télécommande)', async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = fakeFetch(null);
+  try {
+    const controller = new AbortController();
+    const pending = L.fetchWithTimeout('api/x', { timeoutMs: 5000, signal: controller.signal });
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    // Déjà annulé avant l'envoi.
+    await assert.rejects(L.fetchWithTimeout('api/x', { signal: controller.signal }), { name: 'AbortError' });
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test('signal de requête : done() arrête le délai', async () => {
+  const request = L.requestSignal(10);
+  request.done();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(request.signal.aborted, false);
+});

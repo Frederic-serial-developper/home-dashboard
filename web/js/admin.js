@@ -24,6 +24,8 @@ const CONFIRM_MS = 4_000;
 const PAIRING_POLL_MS = 1_500;
 const REMOTE_RELOAD_MS = 1_500;   // l'écran signale son nouvel état en moins d'une seconde
 const PHONE_POLL_MS = 3_000;      // téléphone : l'état de l'écran reste à jour
+/** Délais maximaux des opérations longues : git fetch (30 s), tests de la mise à jour (120 s). */
+const SLOW_TIMEOUT_MS = { 'api/admin/update/check': 60_000, 'api/admin/update/install': 240_000 };
 
 const esc = L.escapeHtml;
 
@@ -155,25 +157,32 @@ function authHeaders(extra = {}) {
 }
 
 async function postJson(path, payload) {
-  const response = await fetch(path, {
+  const response = await L.fetchWithTimeout(path, {
     method: 'POST',
     cache: 'no-store',
     headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
+    timeoutMs: SLOW_TIMEOUT_MS[path] || L.REQUEST_TIMEOUT_MS,
+  }).catch((error) => {
+    // Délai dépassé (« AbortError » sur les navigateurs qui ignorent la raison de l'annulation).
+    const timeout = error.name === 'TimeoutError' || error.name === 'AbortError';
+    throw new Error(timeout ? 'Le Pi ne répond pas' : 'Serveur injoignable');
   });
-  const data = await response.json().catch(() => ({}));
+  let data = {};
+  try { data = response.json(); } catch { /* réponse vide ou non JSON */ }
   if (!response.ok) throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { details: data.details || '' });
   return data;
 }
 
 async function load() {
   try {
-    const response = await fetch('api/admin', { cache: 'no-store', headers: authHeaders() });
+    const response = await L.fetchWithTimeout('api/admin', { cache: 'no-store', headers: authHeaders() });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    admin.data = await response.json();
+    admin.data = response.json();
     admin.error = '';
     if (isPhone()) {
-      admin.weather = await fetch('api/weather', { cache: 'no-store' }).then((r) => r.json()).catch(() => admin.weather);
+      admin.weather = await L.fetchWithTimeout('api/weather', { cache: 'no-store' })
+        .then((r) => r.json()).catch(() => admin.weather);
     }
     checkPaired();
   } catch {

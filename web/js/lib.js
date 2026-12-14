@@ -388,6 +388,26 @@ export function flapChanges(text, previous) {
   });
 }
 
+/**
+ * Découpe d'un texte en cascade de volets (« Palettes ») : les mots dont toutes les lettres
+ * tiennent dans les `limit` premières basculent une à une ; les suivants apparaissent d'un bloc.
+ * Un long fait de l'éphéméride ne crée plus des centaines d'éléments animés sur le Pi.
+ * @param {string} text @param {number} limit nombre maximal de lettres animées
+ * @returns {{words: string[], rest: string}} mots animés, puis le reste (vide s'il n'y en a pas)
+ */
+export function splitCascade(text, limit = Infinity) {
+  const all = String(text ?? '').split(' ');
+  const words = [];
+  let used = 0;
+  for (const [i, word] of all.entries()) {
+    const size = [...word].length;
+    if (used + size > limit && words.length) return { words, rest: all.slice(i).join(' ') };
+    words.push(word);
+    used += size;
+  }
+  return { words, rest: '' };
+}
+
 /** Année de l'éphéméride affichée en filigrane : ses chiffres (« 44 av. J.-C. » → « 44 »). */
 export function yearMark(label) {
   const match = /\d+/.exec(label || '');
@@ -449,6 +469,45 @@ export function ephemerisDay(isoDate) {
 export function createSequencer() {
   let last = 0;
   return { next: () => ++last, isLatest: (ticket) => ticket === last };
+}
+
+/** Délai maximal d'une requête ordinaire au serveur du Pi. */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Signal d'annulation d'une requête : au bout de `ms` (erreur `TimeoutError`), ou quand
+ * `signal` est annulé (erreur `AbortError`). Sans délai, un serveur bloqué laisserait
+ * l'écran sur « Mise à jour… » ou la télécommande muette pour toujours.
+ * @param {number} ms
+ * @param {AbortSignal} [signal] annulation demandée par l'appelant
+ * @returns {{signal: AbortSignal, done: () => void}} `done` à appeler une fois la réponse lue
+ */
+export function requestSignal(ms, signal) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException('Délai dépassé', 'TimeoutError')), ms);
+  const forward = () => controller.abort(signal.reason ?? new DOMException('Annulé', 'AbortError'));
+  if (signal?.aborted) forward();
+  else signal?.addEventListener('abort', forward, { once: true });
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', forward);
+    },
+  };
+}
+
+/** `fetch` avec un délai maximal (voir {@link requestSignal}) ; `timeoutMs` et `signal` en options. */
+export async function fetchWithTimeout(url, { timeoutMs = REQUEST_TIMEOUT_MS, signal, ...options } = {}) {
+  const request = requestSignal(timeoutMs, signal);
+  try {
+    const response = await fetch(url, { ...options, signal: request.signal });
+    // Le corps est lu ici, sous le même délai : un serveur peut bloquer en plein envoi.
+    const body = await response.text();
+    return { ok: response.ok, status: response.status, body, json: () => JSON.parse(body) };
+  } finally {
+    request.done();
+  }
 }
 
 const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

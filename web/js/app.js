@@ -27,6 +27,7 @@ const RESTART_POLL_MS = 2_000;       // après un redémarrage, attente du nouve
 const REMOTE_RETRY_MS = 5_000;       // télécommande : nouvel essai si le serveur ne répond pas
 const REMOTE_WAKE_MS = 10 * 60_000;  // « Rallumer » depuis le téléphone, en mode nuit : 10 min
 const REMOTE_TOAST_MS = 4_000;       // message « Téléphone de Fred · Direction : Soir »
+const REMOTE_TIMEOUT_MS = 40_000;    // le serveur répond au plus tard après 25 s (requête longue)
 
 const state = {
   config: null,
@@ -77,7 +78,7 @@ function setHtml(el, html) {
 // ───────────────────────────── Données ─────────────────────────────
 
 async function getJson(path, options = {}) {
-  const response = await fetch(path, { cache: 'no-store', ...options });
+  const response = await L.fetchWithTimeout(path, { cache: 'no-store', ...options });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }
@@ -191,7 +192,7 @@ function switchDirection() {
 
 /** Envoie une commande au serveur comme le ferait le téléphone (l'écran en reçoit l'écho). */
 async function postRemote(action) {
-  const response = await fetch('api/admin/remote', {
+  const response = await L.fetchWithTimeout('api/admin/remote', {
     method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action }),
   });
@@ -219,7 +220,7 @@ async function forceRefresh() {
   state.refreshing = true;
   renderStatus();
   try {
-    await fetch('api/refresh', {
+    await L.fetchWithTimeout('api/refresh', {
       method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
   } catch { /* le statut affichera « Hors ligne » */ }
@@ -257,7 +258,8 @@ async function listenRemote() {
   const params = new URLSearchParams({ after: String(remote.last), ...screen });
   let retry = 0;
   try {
-    const data = await getJson(`api/screen/events?${params}`, { signal: remote.controller.signal });
+    const data = await getJson(`api/screen/events?${params}`,
+      { signal: remote.controller.signal, timeoutMs: REMOTE_TIMEOUT_MS });
     if (!data.enabled) {
       // Page ouverte ailleurs que sur le Pi : elle n'exécute pas les commandes.
       remote.stopped = true;
@@ -576,7 +578,7 @@ function departuresHtml(panel, limit, nowMs) {
 
 function trafficHtml(panel) {
   const info = L.trafficInfo(panel.traffic?.level, panel.traffic?.upcoming);
-  return info ? `<span class="traffic traffic--${info.cls}"><i></i>${info.text}</span>` : '';
+  return info ? `<span class="traffic traffic--${esc(info.cls)}"><i></i>${esc(info.text)}</span>` : '';
 }
 
 /** Contenu d'une carte de ligne (disposition Trajet). */

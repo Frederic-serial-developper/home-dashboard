@@ -304,11 +304,19 @@ export function clockHtml(hm, ss, showSeconds) {
   return state.html;
 }
 
-/** Lettres qui se retournent en cascade, mot par mot (un mot ne se coupe jamais en fin de ligne). */
-function cascade(text, cls, offset = 0) {
+/** Lettres animées au plus pour un fait de l'éphéméride (le reste apparaît d'un bloc). */
+const EPHEMERIS_FLAP_LETTERS = 48;
+
+/**
+ * Lettres qui se retournent en cascade, mot par mot (un mot ne se coupe jamais en fin de ligne).
+ * Au-delà de `limit` lettres, le texte restant apparaît d'un seul fondu.
+ */
+function cascade(text, cls, offset = 0, limit = Infinity) {
   let n = offset;
-  return text.split(' ').map((word) => `<span class="flapw">${[...word].map((c) =>
+  const { words, rest } = L.splitCascade(text, limit);
+  const animated = words.map((word) => `<span class="flapw">${[...word].map((c) =>
     `<span class="${cls}" style="--i:${n++}">${esc(c)}</span>`).join('')}</span>`).join(' ');
+  return rest ? `${animated} <span class="flapr" style="--i:${n}">${esc(rest)}</span>` : animated;
 }
 
 /** Date propre au thème (lettres sur volets en « Palettes »), ou '' pour la date ordinaire. */
@@ -323,6 +331,7 @@ export function ephemerisHtml(event) {
   const year = String(event.year_label || '');
   return `<span class="ephem__item ephem__item--board">
     <span class="ephem__year">${cascade(year, 'flapl')}</span>
-    <span class="ephem__text">${cascade(String(event.text || '').toUpperCase(), 'flapl', [...year].length)}</span>
+    <span class="ephem__text">${cascade(String(event.text || '').toUpperCase(), 'flapl', [...year].length,
+    EPHEMERIS_FLAP_LETTERS)}</span>
   </span>`;
 }

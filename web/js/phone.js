@@ -12,7 +12,7 @@
  */
 
 import { installAdmin, openAdmin } from './admin.js';
-import { escapeHtml as esc } from './lib.js';
+import { escapeHtml as esc, fetchWithTimeout } from './lib.js';
 
 const STORAGE_KEY = 'quai.phone';
 const RESTART_POLL_MS = 2_000;
@@ -60,19 +60,21 @@ function showPairing(code) {
     button.disabled = true;
     error.textContent = '';
     try {
-      const response = await fetch('api/phone/pair', {
+      const response = await fetchWithTimeout('api/phone/pair', {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code, name: root.querySelector('.js-pair-name').value }),
       });
-      const data = await response.json().catch(() => ({}));
+      let data = {};
+      try { data = response.json(); } catch { /* réponse vide */ }
       if (!response.ok) throw new Error(data.error || `Erreur ${response.status}`);
       storeToken(data.token);
       root.hidden = true;
       showAdmin(data.token);
     } catch (e) {
-      error.textContent = e.message === 'Failed to fetch' ? 'Écran injoignable : êtes-vous sur le Wi-Fi de la maison ?' : e.message;
+      const offline = e instanceof TypeError || e.name === 'TimeoutError' || e.name === 'AbortError';
+      error.textContent = offline ? 'Écran injoignable : êtes-vous sur le Wi-Fi de la maison ?' : e.message;
       button.disabled = false;
     }
   });
@@ -85,7 +87,7 @@ function waitForRestart() {
   const poll = setInterval(async () => {
     if (Date.now() - started > 120_000) clearInterval(poll);
     try {
-      const config = await fetch('api/config', { cache: 'no-store' }).then((r) => r.json());
+      const config = (await fetchWithTimeout('api/config', { cache: 'no-store', timeoutMs: 5_000 })).json();
       if (instance === null) instance = config.instance;
       else if (config.instance !== instance) window.location.reload();
     } catch { /* serveur en cours de redémarrage */ }
@@ -99,7 +101,7 @@ function showAdmin(token) {
     onSaved: () => {},
     onRestart: waitForRestart,
     onRefresh: async () => {
-      await fetch('api/refresh', {
+      await fetchWithTimeout('api/refresh', {
         method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: '{}',
       }).catch(() => {});
     },

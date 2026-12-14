@@ -1781,6 +1781,8 @@ body[data-theme="palettes"] .clock .clock__s { align-self: flex-end; font-size: 
   animation-delay: calc(var(--i) * 35ms);
 }
 .flapl { animation-delay: calc(var(--i) * 12ms); }
+/* Suite d'un long texte : un seul fondu après la cascade (pas un élément animé par lettre). */
+.flapr { animation: fade-in 0.6s ease-out both; animation-delay: calc(var(--i) * 12ms); }
 body[data-theme="palettes"] .date { color: #F4F1E8; font-weight: 700; letter-spacing: 0; }
 body[data-theme="palettes"] .ephem { font-size: 0.875rem; letter-spacing: 0.04em; }
 body[data-theme="palettes"] .ephem__item { color: #E4DFD3; font-weight: 600; }
