@@ -360,6 +360,7 @@ class QuaiApp:
             "location": c.weather.name,
             "timezone": c.general.timezone,
             "show_seconds": c.general.show_seconds,
+            "theme": c.general.theme,
             "hide_cursor": c.general.hide_cursor,
             "night_mode": {
                 "enabled": c.night_mode.enabled,

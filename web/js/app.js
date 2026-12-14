@@ -12,6 +12,7 @@
 import * as L from './lib.js';
 import { icon, installIcons } from './icons.js';
 import { closeAdmin, installAdmin, isAdminOpen, openAdmin, refreshAdmin } from './admin.js';
+import { applyTheme, renderSky } from './theme.js';
 
 const WEATHER_POLL_MS = 60_000;      // le serveur garde la météo 10 min en cache
 const EPHEMERIS_POLL_MS = 10 * 60_000; // les faits ne changent qu'avec la date (cache serveur)
@@ -33,6 +34,8 @@ const state = {
   weather: null,
   transport: null,
   ephemeris: null,
+  /** Année du fait de l'éphéméride affiché (thème « Ciel »), vide si aucun. */
+  yearLabel: '',
   /** Faux si le serveur local ne répond plus (le Pi lui-même a un souci). */
   serverOk: true,
   refreshing: false,
@@ -90,6 +93,8 @@ async function loadConfig() {
     state.instance = config.instance;
     state.config = config;
     document.body.classList.toggle('hide-cursor', !!config.hide_cursor);
+    applyTheme(config.theme);
+    renderTheme();
     state.serverOk = true;
   } catch {
     state.serverOk = false;
@@ -109,6 +114,7 @@ async function loadWeather() {
     state.serverOk = false;
   }
   renderWeather();
+  renderTheme();
   renderStatus();
 }
 
@@ -340,6 +346,7 @@ function renderAll() {
 function renderLayout() {
   const active = !!state.transport?.active;
   $('.app').dataset.layout = active ? 'commute' : 'ambient';
+  document.body.dataset.layout = active ? 'commute' : 'ambient';
 }
 
 function renderClock() {
@@ -418,6 +425,7 @@ function renderEphemeris() {
   const events = ephemerisEvents();
   const index = L.ephemerisIndex(events.length, Date.now());
   el.hidden = index < 0;
+  state.yearLabel = index < 0 ? '' : events[index].year_label || '';
   if (index < 0) {
     setHtml(el, '');
     return;
@@ -428,6 +436,11 @@ function renderEphemeris() {
     <span class="ephem__year">${esc(event.year_label)}</span>
     <span class="ephem__text">${esc(event.text)}</span>
   </span>`);
+}
+
+/** Thème « Ciel » : couleurs du moment, course du soleil, année de l'éphéméride (sans effet en Classique). */
+function renderTheme() {
+  renderSky({ now: new Date(), timeZone: tz(), weather: state.weather, yearLabel: state.yearLabel });
 }
 
 function renderHint() {
@@ -847,6 +860,7 @@ function tick() {
   if (state.peek && now.getTime() >= state.peek.until) endPeek();
   renderClock();
   renderEphemeris();
+  renderTheme();
   renderLines();
   renderHint();
   renderPeek();

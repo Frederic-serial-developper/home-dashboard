@@ -1,6 +1,6 @@
 """Réglages modifiables depuis l'interface d'admin, et écriture dans ``config.toml``.
 
-Seuls quelques réglages simples sont exposés (mode nuit, secondes, filtre
+Seuls quelques réglages simples sont exposés (mode nuit, secondes, thème, filtre
 info trafic, plage du bouton « Voir », trains en semaine seulement, éphéméride).
 Chaque changement est validé, appliqué immédiatement à la configuration en
 mémoire, puis écrit dans ``config.toml`` par une modification ciblée des lignes
@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
-from .config import Config, ConfigError, parse_clock, parse_config, tomllib
+from .config import THEMES, Config, ConfigError, parse_clock, parse_config, tomllib
 from .updater import Updater
 
 #: Réglage → (section TOML, clé TOML, type attendu).
@@ -27,6 +27,7 @@ SETTINGS: Dict[str, Tuple[str, str, type]] = {
     "night_mode.start": ("night_mode", "start", str),
     "night_mode.end": ("night_mode", "end", str),
     "general.show_seconds": ("general", "show_seconds", bool),
+    "general.theme": ("general", "theme", str),
     "traffic.only_delays": ("traffic", "only_delays", bool),
     "preview.slot": ("preview", "slot", str),
     "schedule.weekdays_only": ("schedule", "weekdays_only", bool),
@@ -46,6 +47,7 @@ def settings_of(config: Config) -> Dict[str, Any]:
             "night_mode.start": config.night_mode.start.strftime("%H:%M"),
             "night_mode.end": config.night_mode.end.strftime("%H:%M"),
             "general.show_seconds": config.general.show_seconds,
+            "general.theme": config.general.theme,
             "traffic.only_delays": config.traffic.only_delays,
             "preview.slot": config.preview.slot,
             "schedule.weekdays_only": config.schedule.weekdays_only,
@@ -82,6 +84,11 @@ def apply_settings(config: Config, changes: Mapping[str, Any]) -> Tuple[Config, 
             night = dataclasses.replace(night, enabled=value)
         elif key == "general.show_seconds":
             general = dataclasses.replace(general, show_seconds=value)
+        elif key == "general.theme":
+            value = value.strip().lower()
+            if value not in THEMES:
+                raise SettingsError(f"Thème inconnu « {value} »")
+            general = dataclasses.replace(general, theme=value)
         elif key == "traffic.only_delays":
             traffic = dataclasses.replace(traffic, only_delays=value)
         elif key == "preview.slot":
@@ -110,6 +117,8 @@ def describe_changes(values: Mapping[str, Any]) -> str:
             return f"Mode nuit : fin {value}"
         if key == "general.show_seconds":
             return "Secondes affichées" if value else "Secondes masquées"
+        if key == "general.theme":
+            return f"Thème : {str(value).capitalize()}"
         if key == "traffic.only_delays":
             return "Info trafic : retards et suppressions" if value else "Info trafic : tous les messages"
         if key == "preview.slot":

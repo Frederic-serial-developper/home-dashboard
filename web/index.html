@@ -11,6 +11,21 @@
 </head>
 <body>
   <div class="sky" aria-hidden="true"></div>
+  <!-- Thème « Ciel » (invisible avec le thème Classique) : couleurs du ciel, étoiles,
+       course du soleil et année de l'éphéméride. Purement décoratif, ne capte aucun toucher. -->
+  <div class="ciel js-ciel" aria-hidden="true">
+    <div class="ciel__layers">
+      <div class="ciel__layer ciel__layer--night"></div>
+      <div class="ciel__layer ciel__layer--dawn"></div>
+      <div class="ciel__layer ciel__layer--day"></div>
+      <div class="ciel__layer ciel__layer--golden"></div>
+      <div class="ciel__layer ciel__layer--dusk"></div>
+      <div class="ciel__veil"></div>
+    </div>
+    <div class="ciel__stars js-stars"></div>
+    <div class="ciel__arc js-arc"></div>
+    <div class="ciel__year js-year"></div>
+  </div>
 
   <main class="app" data-layout="ambient">
     <!-- Disposition « Trajet » : plage horaire active -->

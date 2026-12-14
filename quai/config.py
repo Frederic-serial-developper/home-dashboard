@@ -26,6 +26,10 @@ ENV_API_KEY = "QUAI_PRIM_API_KEY"
 #: Abréviations de jours acceptées dans ``days``, dans l'ordre de ``date.weekday()``.
 DAY_NAMES: Tuple[str, ...] = ("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
 
+#: Thèmes de l'écran : « classique » (fond sombre et halo selon la météo) ou « ciel »
+#: (fond aux couleurs du ciel du moment, étoiles, course du soleil, année de l'éphéméride).
+THEMES: Tuple[str, ...] = ("classique", "ciel")
+
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _LINE_CODE_RE = re.compile(r"C\d{5}")
@@ -51,6 +55,8 @@ class GeneralConfig:
     #: Noms d'hôte acceptés en plus de localhost, du nom du Pi et des adresses IP
     #: (ex. un nom DNS du réseau local) pour l'admin et les actions (en-tête ``Host``).
     allowed_hosts: Tuple[str, ...] = ()
+    #: Thème de l'écran, parmi :data:`THEMES`.
+    theme: str = "classique"
 
     @property
     def tz(self) -> ZoneInfo:
@@ -238,7 +244,7 @@ def parse_config(data: Mapping[str, Any], environ: Optional[Mapping[str, str]] =
 
 
 def _parse_general(t: "_Table") -> GeneralConfig:
-    t.only(["host", "port", "timezone", "show_seconds", "hide_cursor", "allowed_hosts"])
+    t.only(["host", "port", "timezone", "show_seconds", "hide_cursor", "allowed_hosts", "theme"])
     default = GeneralConfig()
     port = t.integer("port", default.port, minimum=1, maximum=65535)
     timezone = t.string("timezone", default.timezone)
@@ -249,6 +255,9 @@ def _parse_general(t: "_Table") -> GeneralConfig:
     hosts = t.get("allowed_hosts", [])
     if not isinstance(hosts, list) or not all(isinstance(h, str) and h.strip() for h in hosts):
         raise ConfigError(f"{t.where('allowed_hosts')} : liste de noms attendue, ex. [\"ecran.maison\"]")
+    theme = t.string("theme", default.theme).strip().lower()
+    if theme not in THEMES:
+        raise ConfigError(f"{t.where('theme')} : thème inconnu « {theme} » (choix : {', '.join(THEMES)})")
     return GeneralConfig(
         host=t.string("host", default.host),
         port=port,
@@ -256,6 +265,7 @@ def _parse_general(t: "_Table") -> GeneralConfig:
         show_seconds=t.boolean("show_seconds", default.show_seconds),
         hide_cursor=t.boolean("hide_cursor", default.hide_cursor),
         allowed_hosts=tuple(h.strip().lower() for h in hosts),
+        theme=theme,
     )
 
 

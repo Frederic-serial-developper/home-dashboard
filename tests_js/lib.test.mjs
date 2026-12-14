@@ -176,3 +176,72 @@ test('éphéméride : titre du jour', () => {
   assert.equal(L.ephemerisDay('2026-13-01'), '');
   assert.equal(L.ephemerisDay('demain'), '');
 });
+
+// ── Thème « Ciel » ──
+// 14 décembre à Maurepas : lever 08:41, coucher 16:55.
+const RISE = 8 * 60 + 41;
+const SET = 16 * 60 + 55;
+const hm = (h, m) => h * 60 + m;
+
+test('moment du ciel selon le lever et le coucher du soleil', () => {
+  assert.equal(L.skyPhase(hm(3, 0), RISE, SET), 'night');
+  assert.equal(L.skyPhase(hm(7, 55), RISE, SET), 'night');
+  assert.equal(L.skyPhase(hm(7, 56), RISE, SET), 'dawn');
+  assert.equal(L.skyPhase(hm(9, 10), RISE, SET), 'dawn');
+  assert.equal(L.skyPhase(hm(9, 11), RISE, SET), 'day');
+  assert.equal(L.skyPhase(hm(15, 39), RISE, SET), 'day');
+  assert.equal(L.skyPhase(hm(15, 40), RISE, SET), 'golden');
+  assert.equal(L.skyPhase(hm(17, 4), RISE, SET), 'golden');
+  assert.equal(L.skyPhase(hm(17, 5), RISE, SET), 'dusk');
+  assert.equal(L.skyPhase(hm(17, 54), RISE, SET), 'dusk');
+  assert.equal(L.skyPhase(hm(17, 55), RISE, SET), 'night');
+  assert.equal(L.skyPhase(hm(23, 59), RISE, SET), 'night');
+  // Météo pas encore reçue, ou heures incohérentes : nuit (le plus sobre).
+  assert.equal(L.skyPhase(hm(12, 0), NaN, NaN), 'night');
+  assert.equal(L.skyPhase(hm(12, 0), L.timeToMinutes(undefined), SET), 'night');
+  assert.equal(L.skyPhase(hm(12, 0), SET, RISE), 'night');
+});
+
+test('course du soleil, puis de la lune', () => {
+  assert.deepEqual(L.sunCourse(RISE, RISE, SET), { day: true, t: 0 });
+  assert.equal(L.sunCourse(hm(12, 48), RISE, SET).t, 0.5);
+  assert.deepEqual(L.sunCourse(SET, RISE, SET), { day: false, t: 0 });
+  const night = 24 * 60 - SET + RISE;
+  assert.equal(L.sunCourse(hm(23, 0), RISE, SET).t, (hm(23, 0) - SET) / night);
+  // Après minuit, la nuit continue jusqu'au lever.
+  const late = L.sunCourse(hm(2, 0), RISE, SET);
+  assert.equal(late.day, false);
+  assert.equal(late.t, (hm(2, 0) + 24 * 60 - SET) / night);
+  assert.ok(L.sunCourse(RISE - 1, RISE, SET).t < 1);
+  assert.equal(L.sunCourse(hm(12, 0), NaN, SET), null);
+});
+
+test('phase de la lune', () => {
+  // Nouvelle lune du 9 décembre 2026 (≈ 01 h 52 UTC) ; pleine lune du 24 décembre 2026.
+  const newMoon = L.moonPhase(Date.UTC(2026, 11, 9, 2, 0));
+  assert.ok(newMoon < 0.02 || newMoon > 0.98, String(newMoon));
+  const full = L.moonPhase(Date.UTC(2026, 11, 24, 2, 0));
+  assert.ok(Math.abs(full - 0.5) < 0.03, String(full));
+  assert.ok(L.moonPhase(Date.UTC(2026, 11, 14)) > 0 && L.moonPhase(Date.UTC(2026, 11, 14)) < 0.25);
+});
+
+test('tracé de la lune', () => {
+  assert.equal(L.moonPath(0, 50, 50, 10), ''); // nouvelle lune : rien d'éclairé
+  // Premier croissant : bord droit (sens horaire), terminateur côté droit.
+  assert.equal(L.moonPath(0.125, 50, 50, 10), 'M50 40 A10 10 0 0 1 50 60 A7.07 10 0 0 0 50 40Z');
+  // Pleine lune : deux demi-cercles.
+  assert.equal(L.moonPath(0.5, 50, 50, 10), 'M50 40 A10 10 0 0 0 50 60 A10 10 0 0 0 50 40Z');
+  // Dernier croissant : bord gauche.
+  assert.equal(L.moonPath(0.875, 50, 50, 10), 'M50 40 A10 10 0 0 0 50 60 A7.07 10 0 0 1 50 40Z');
+});
+
+test('couverture du ciel et année en filigrane', () => {
+  assert.equal(L.skyCover('clear'), 'clear');
+  assert.equal(L.skyCover(undefined), 'clear');
+  assert.equal(L.skyCover('partly'), 'partly');
+  for (const icon of ['cloudy', 'fog', 'drizzle', 'rain', 'snow', 'storm']) assert.equal(L.skyCover(icon), 'overcast');
+  assert.equal(L.yearMark('1804'), '1804');
+  assert.equal(L.yearMark('44 av. J.-C.'), '44');
+  assert.equal(L.yearMark(''), '');
+  assert.equal(L.yearMark(undefined), '');
+});

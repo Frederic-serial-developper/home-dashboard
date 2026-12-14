@@ -404,6 +404,20 @@ class PhoneTest(unittest.TestCase):
         self.assertEqual((event["type"], event["by"], event["text"]),
                          ("config", "Téléphone de Fred", "Mode nuit : début 23:30"))
 
+    def test_phone_can_change_theme(self):
+        token = self.pair()
+        after = self.app.remote.last_id
+        status, data = self.call("POST", "/api/admin/settings", {"changes": {"general.theme": "ciel"}}, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["values"]["general.theme"], "ciel")
+        self.assertEqual(self.app.config.general.theme, "ciel")
+        (event,) = self.app.remote.wait(after, timeout=0)["events"]
+        self.assertEqual((event["type"], event["text"]), ("config", "Thème : Ciel"))
+        # Un appareil non associé ne peut pas changer le thème.
+        status, _ = self.call("POST", "/api/admin/settings", {"changes": {"general.theme": "classique"}})
+        self.assertEqual(status, 403)
+        self.assertEqual(self.app.config.general.theme, "ciel")
+
     def test_phone_restart_but_not_screen_only_routes(self):
         token = self.pair()
         self.assertEqual(self.call("POST", "/api/admin/restart", {}, token=token)[0], 200)

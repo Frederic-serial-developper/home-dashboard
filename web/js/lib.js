@@ -220,6 +220,102 @@ export function skyTheme(icon, isDay) {
   return isDay ? 'clear' : 'night';
 }
 
+// ───────────────────────────── Thème « Ciel » ─────────────────────────────
+
+const DAY_MIN = 24 * 60;
+/** Durée moyenne d'une lunaison, en jours. */
+export const SYNODIC_DAYS = 29.530588853;
+/** Une nouvelle lune de référence : 6 janvier 2000, 18 h 14 UTC. */
+const NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14);
+
+/** Heures de lever et de coucher utilisables (connues, et le lever avant le coucher). */
+function validSun(sunriseMin, sunsetMin) {
+  return Number.isFinite(sunriseMin) && Number.isFinite(sunsetMin) && sunriseMin < sunsetMin;
+}
+
+/**
+ * Moment du ciel, d'après les heures de lever et de coucher du soleil (en minutes depuis minuit).
+ * - `dawn` : aube, de 45 min avant le lever à 30 min après ;
+ * - `day` : journée ;
+ * - `golden` : lumière dorée, de 75 min avant le coucher à 10 min après ;
+ * - `dusk` : heure bleue, jusqu'à 1 h après le coucher ;
+ * - `night` : le reste du temps.
+ * Sans heures de lever ou de coucher (météo pas encore reçue) : `night`, le plus sobre.
+ * @param {number} nowMin @param {number} sunriseMin @param {number} sunsetMin (NaN si inconnues)
+ * @returns {'night'|'dawn'|'day'|'golden'|'dusk'}
+ */
+export function skyPhase(nowMin, sunriseMin, sunsetMin) {
+  if (!validSun(sunriseMin, sunsetMin)) return 'night';
+  if (nowMin >= sunriseMin - 45 && nowMin < sunriseMin + 30) return 'dawn';
+  if (nowMin >= sunriseMin + 30 && nowMin < sunsetMin - 75) return 'day';
+  if (nowMin >= sunsetMin - 75 && nowMin < sunsetMin + 10) return 'golden';
+  if (nowMin >= sunsetMin + 10 && nowMin < sunsetMin + 60) return 'dusk';
+  return 'night';
+}
+
+/**
+ * Avancement de l'astre visible sur son arc : le soleil du lever au coucher, la nuit la lune
+ * du coucher au lever suivant. Null sans heures de lever et de coucher.
+ * @param {number} nowMin @param {number} sunriseMin @param {number} sunsetMin (NaN si inconnues)
+ * @returns {null | {day: boolean, t: number}} `t` de 0 (début de l'arc) à 1 (fin)
+ */
+export function sunCourse(nowMin, sunriseMin, sunsetMin) {
+  if (!validSun(sunriseMin, sunsetMin)) return null;
+  if (nowMin >= sunriseMin && nowMin < sunsetMin) {
+    return { day: true, t: (nowMin - sunriseMin) / (sunsetMin - sunriseMin) };
+  }
+  const night = DAY_MIN - sunsetMin + sunriseMin;
+  const elapsed = nowMin >= sunsetMin ? nowMin - sunsetMin : nowMin + DAY_MIN - sunsetMin;
+  return { day: false, t: elapsed / night };
+}
+
+/**
+ * Âge de la lune dans sa lunaison, de 0 (nouvelle lune) à 1 ; 0,5 = pleine lune.
+ * @param {number} nowMs
+ */
+export function moonPhase(nowMs) {
+  const days = (nowMs - NEW_MOON_MS) / 86_400_000;
+  const age = days / SYNODIC_DAYS;
+  return age - Math.floor(age);
+}
+
+/**
+ * Tracé SVG de la partie éclairée de la lune (vue de l'hémisphère nord : croissante à droite).
+ * @param {number} phase de 0 à 1 (voir {@link moonPhase})
+ * @param {number} cx @param {number} cy @param {number} r
+ * @returns {string} attribut `d`, vide à la nouvelle lune
+ */
+export function moonPath(phase, cx, cy, r) {
+  const p = phase - Math.floor(phase);
+  const e = Math.cos(2 * Math.PI * p) * r; // > 0 : croissant ; < 0 : gibbeuse
+  if (Math.abs(e) > r * 0.995 && e > 0) return '';
+  const waxing = p < 0.5;
+  const f = (n) => Number(n.toFixed(2));
+  const top = `${f(cx)} ${f(cy - r)}`;
+  const bottom = `${f(cx)} ${f(cy + r)}`;
+  // Bord éclairé (demi-cercle), puis terminateur (demi-ellipse) pour revenir en haut.
+  const outerSweep = waxing ? 1 : 0;
+  const innerSweep = (e > 0) === waxing ? 0 : 1;
+  return `M${top} A${f(r)} ${f(r)} 0 0 ${outerSweep} ${bottom} A${f(Math.abs(e))} ${f(r)} 0 0 ${innerSweep} ${top}Z`;
+}
+
+/**
+ * Couverture du ciel d'après l'icône météo : `clear` (étoiles visibles), `partly` (quelques
+ * étoiles) ou `overcast` (ciel voilé, pas d'étoiles).
+ * @param {string|undefined} icon
+ */
+export function skyCover(icon) {
+  if (!icon || icon === 'clear') return 'clear';
+  if (icon === 'partly') return 'partly';
+  return 'overcast';
+}
+
+/** Année de l'éphéméride affichée en filigrane : ses chiffres (« 44 av. J.-C. » → « 44 »). */
+export function yearMark(label) {
+  const match = /\d+/.exec(label || '');
+  return match ? match[0] : '';
+}
+
 /**
  * Vrai s'il faut redemander les départs parce que l'heure de début ou de fin de plage est passée.
  * Une seule demande par borne, puis au plus une toutes les {@link BOUNDARY_RETRY_MS} tant que le

@@ -73,6 +73,15 @@ class ValidConfigTest(unittest.TestCase):
             make_config(schedule={"weekend": True})
         self.assertIn("schedule.weekend", str(ctx.exception))
 
+    def test_theme(self):
+        self.assertEqual(parse_config({}, environ={}).general.theme, "classique")
+        self.assertEqual(make_config(general={"theme": "ciel"}).general.theme, "ciel")
+        self.assertEqual(make_config(general={"theme": " Ciel "}).general.theme, "ciel")
+        with self.assertRaises(ConfigError) as ctx:
+            make_config(general={"theme": "néon"})
+        self.assertIn("general.theme", str(ctx.exception))
+        self.assertIn("classique, ciel", str(ctx.exception))
+
     def test_allowed_hosts(self):
         self.assertEqual(make_config().general.allowed_hosts, ())
         c = make_config(general={"allowed_hosts": [" Ecran.Maison ", "quai.lan"]})

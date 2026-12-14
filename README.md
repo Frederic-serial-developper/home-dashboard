@@ -90,6 +90,7 @@ Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisa
   « Voir ». Chaque changement s'applique
   tout de suite et est **enregistré dans `config.toml`** (commentaires conservés). En mode démo,
   les changements restent en mémoire.
+- **Thème** : Classique ou Ciel, avec un aperçu de chacun (voir [Thèmes](#thèmes)).
 - **État** : état de chaque source (météo, éphéméride, départs, info trafic) avec la dernière erreur,
   version, durée de fonctionnement, clé PRIM présente ou non, adresse.
 - **Téléphones** : associer un téléphone par QR code, voir les téléphones associés, en retirer
@@ -126,8 +127,8 @@ La page du téléphone (`http://raspberry.local:8080/telephone`) a quatre onglet
 
 | Onglet | Contenu |
 |--------|---------|
-| **Télécommande** | Ce qu'affiche l'écran (« Écran d'accueil · trains à partir de 17:00 », « Aperçu Soir »…) et la météo ; **Voir les trains** (30 s, ou retour à l'affichage normal), **Direction**, **Assombrir / Rallumer**, **Rafraîchir**, **Recharger** l'écran ; plage du bouton « Voir » |
-| **Réglages** | Les mêmes que sur l'écran |
+| **Télécommande** | Ce qu'affiche l'écran (« Écran d'accueil · trains à partir de 17:00 », « Aperçu Soir »…) et la météo ; **Voir les trains** (30 s, ou retour à l'affichage normal), **Direction**, **Assombrir / Rallumer**, **Rafraîchir**, **Recharger** l'écran ; thème de l'écran ; plage du bouton « Voir » |
+| **Réglages** | Le thème de l'écran (Classique ou Ciel), puis les mêmes réglages que sur l'écran |
 | **État** | Les mêmes informations que sur l'écran |
 | **Maintenance** | Rafraîchir les données, recharger l'écran, redémarrer le service, mettre à jour depuis git. « Fermer l'affichage » reste réservé à l'écran |
 
@@ -142,6 +143,18 @@ Le Pi n'en garde que l'empreinte, dans `.cache/phones.json`. Associer un nouveau
 l'écran ; un téléphone retiré repasse aussitôt en lecture seule. Les échanges passent en HTTP
 simple sur le réseau local : n'exposez pas le Pi sur Internet (pour un accès hors de la maison,
 passez par un VPN comme Tailscale).
+
+### Thèmes
+Deux thèmes, au choix dans l'admin (onglet **Thème**), depuis un téléphone associé ou par
+`theme` dans la section `[general]` de `config.toml` :
+
+| Thème | Apparence |
+|-------|-----------|
+| **Classique** (par défaut) | Fond sombre, léger halo aux couleurs de la météo |
+| **Ciel** | Le fond prend les couleurs du ciel du moment, d'après les heures de lever et de coucher du soleil : aube, journée, lumière dorée, heure bleue, nuit (fondu lent d'un moment à l'autre). Les nuits dégagées, des étoiles scintillent doucement ; par temps couvert, les couleurs se voilent de gris. Sur l'écran d'accueil, un arc montre la course du soleil du lever au coucher, et la nuit celle de la lune (avec sa vraie phase) ; l'année du fait de l'éphéméride s'affiche en très grand, en filigrane. Pendant les trajets, les couleurs sont atténuées pour que les départs restent bien lisibles |
+
+Le changement de thème s'applique tout de suite, sans recharger l'écran. Les éléments du thème
+Ciel sont purement décoratifs : ils ne captent aucun toucher.
 
 ### Mode nuit
 De 23:00 à 06:30 (réglable), l'écran descend à environ 30 % de luminosité avec une teinte plus chaude.
@@ -253,7 +266,7 @@ nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
 
 | Section | Rôle |
 |---------|------|
-| `[general]` | Port, fuseau horaire, affichage des secondes, masquage du pointeur. `host = "0.0.0.0"` permet d'ouvrir l'écran depuis un autre appareil du réseau (nécessaire pour [piloter depuis un téléphone](#piloter-depuis-un-téléphone)) |
+| `[general]` | Port, fuseau horaire, affichage des secondes, thème (`theme = "classique"` ou `"ciel"`, modifiable dans l'admin), masquage du pointeur. `host = "0.0.0.0"` permet d'ouvrir l'écran depuis un autre appareil du réseau (nécessaire pour [piloter depuis un téléphone](#piloter-depuis-un-téléphone)) |
 | `[prim]` | Clé API |
 | `[weather]` | Nom affiché et coordonnées du lieu |
 | `[night_mode]` | Plage du mode nuit |
@@ -488,6 +501,7 @@ quai/            serveur Python (bibliothèque standard uniquement)
   phones.py        téléphones associés : codes d'association, clés, liste
   remote.py        télécommande : commandes du téléphone vers l'écran
 web/             interface (HTML, CSS, JavaScript sans framework ni compilation)
+  js/theme.js      thème « Ciel » : couleurs du moment, étoiles, course du soleil et de la lune
   telephone.html   page du téléphone (js/phone.js) ; js/qr.js génère les QR codes
 tests/           tests Python et réponses d'API enregistrées (fixtures/)
 tests_js/        tests des fonctions pures de web/js/lib.js et du générateur de QR codes

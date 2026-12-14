@@ -5,6 +5,7 @@
  * - **écran** (mode `screen`) : sur le Pi, par un appui long sur l'heure (ou à l'adresse /admin).
  *   Se referme seule après 3 minutes sans toucher l'écran. L'onglet « Téléphones » associe
  *   un téléphone par QR code et liste les téléphones associés.
+ *   L'onglet « Thème » choisit l'apparence de l'écran (Classique ou Ciel).
  * - **téléphone** (mode `phone`) : page /telephone, avec une télécommande de l'écran.
  *
  * Chaque changement est appliqué tout de suite et enregistré dans config.toml
@@ -418,7 +419,7 @@ function tabList() {
     return [['remote', 'Télécommande', remoteHtml], ['settings', 'Réglages', settingsHtml],
       ['status', 'État', statusHtml], ['maintenance', 'Maintenance', maintenanceHtml]];
   }
-  const tabs = [['settings', 'Réglages', settingsHtml], ['status', 'État', statusHtml]];
+  const tabs = [['settings', 'Réglages', settingsHtml], ['theme', 'Thème', themeTabHtml], ['status', 'État', statusHtml]];
   // Associer un téléphone ne se fait que sur l'écran du Pi.
   if (admin.data?.system?.role !== 'viewer') tabs.push(['phones', 'Téléphones', phonesHtml]);
   tabs.push(['maintenance', 'Maintenance', maintenanceHtml]);
@@ -494,6 +495,44 @@ function choiceHtml(key, label, hint, options, values) {
     </div>`;
 }
 
+/** Thèmes proposés : identifiant, nom, description. */
+const THEME_CHOICES = [
+  ['classique', 'Classique', 'Fond sombre, halo aux couleurs de la météo'],
+  ['ciel', 'Ciel', 'Couleurs du ciel du moment, étoiles la nuit, course du soleil, année de l\'éphéméride'],
+];
+
+/** Choix compact du thème (télécommande du téléphone). */
+function themeHtml(values) {
+  return choiceHtml('general.theme', 'Thème de l\'écran', '', THEME_CHOICES.map(([id, name]) => [id, name]), values);
+}
+
+/** Cartes des thèmes, avec un aperçu dessiné : toute la carte est la cible tactile. */
+function themeCardsHtml(values) {
+  const current = values['general.theme'] || 'classique';
+  return `<div class="adm-themes">${THEME_CHOICES.map(([id, name, hint]) => `
+    <button class="adm-theme tap${current === id ? ' is-active' : ''}" data-adm="choice" data-key="general.theme"
+      data-value="${id}" aria-pressed="${current === id}"${readOnly() ? ' disabled' : ''}>
+      <span class="adm-theme__preview adm-theme__preview--${id}" aria-hidden="true">
+        <i class="adm-theme__arc"></i><i class="adm-theme__sun"></i><b>16:31</b>
+      </span>
+      <span class="adm-theme__text"><b>${esc(name)}</b><small>${esc(hint)}</small></span>
+      <span class="adm-theme__check" aria-hidden="true"></span>
+    </button>`).join('')}</div>`;
+}
+
+/** Onglet Thème de l'écran du Pi. */
+function themeTabHtml() {
+  const v = currentValues();
+  const status = readOnly() ? READ_ONLY_TEXT
+    : admin.saving ? 'Enregistrement…' : (Object.keys(admin.pending).length ? 'Modifié' : '');
+  return `
+    <section class="adm-group">
+      <h3>Thème de l'écran</h3>
+      ${themeCardsHtml(v)}
+    </section>
+    <p class="adm-foot">${esc(status) || 'Le thème change tout de suite, sur l\'écran et pour tous les téléphones.'}</p>`;
+}
+
 /** En-tête de la page du téléphone : titre de l'onglet et état de la connexion. */
 function phoneHeadHtml(list) {
   const title = admin.tab === 'remote' ? 'Quai' : list.find(([id]) => id === admin.tab)[1];
@@ -555,6 +594,7 @@ function remoteHtml() {
       </div>
     </section>
     <section class="adm-group">
+      ${themeHtml(values)}
       ${choiceHtml('preview.slot', 'Plage du bouton « Voir »', '', [['', 'Prochaine'], ...slots.map((s) => [s, s])], values)}
     </section>`;
 }
@@ -633,8 +673,11 @@ function settingsHtml() {
   const nightOff = !v['night_mode.enabled'] || readOnly();
   const status = readOnly() ? READ_ONLY_TEXT
     : admin.saving ? 'Enregistrement…' : (Object.keys(admin.pending).length ? 'Modifié' : '');
+  // Sur le téléphone (page qui défile), le thème est en tête des réglages ; l'écran a son onglet.
+  const theme = isPhone() ? `<section class="adm-group"><h3>Thème</h3>${themeCardsHtml(v)}</section>` : '';
   return `
     <div class="adm-grid">
+      ${theme}
       <section class="adm-group">
         <h3>Mode nuit</h3>
         ${toggleHtml('night_mode.enabled', 'Assombrir la nuit', 'Un toucher rallume l\'écran 60 s', v)}

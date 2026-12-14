@@ -271,6 +271,24 @@ Règles d'ergonomie :
 
 Contraste du texte principal sur le fond : supérieur à 12:1. Texte secondaire : au moins 4,5:1.
 
+### 4.2 bis Thème « Ciel » (facultatif)
+
+Choisi dans l'admin (onglet Thème), depuis un téléphone associé ou par `[general] theme = "ciel"` ;
+le thème **Classique** (palette ci-dessus) reste celui par défaut et n'est pas modifié.
+
+- **Fond** : un calque de couleur par moment de la journée, calculé à partir des heures de lever et de
+  coucher du soleil (Open-Meteo) : aube (lever − 45 min à lever + 30 min), journée, lumière dorée
+  (coucher − 75 min à coucher + 10 min), heure bleue (jusqu'à coucher + 1 h), nuit. Passage d'un moment
+  à l'autre par un fondu d'opacité de 90 s. Sans heures de lever et de coucher : nuit.
+- **Météo** : ciel couvert, pluie, neige, orage → voile gris ; étoiles seulement la nuit par ciel dégagé
+  (moins nombreuses par ciel partiellement nuageux, quelques-unes à l'heure bleue).
+- **Écran d'accueil** : arc pointillé au-dessus de l'horizon avec le soleil (du lever au coucher) ou la
+  lune et sa phase (du coucher au lever suivant), heures de lever et de coucher aux extrémités ; année du
+  fait de l'éphéméride en filigrane (contour fin, très transparent).
+- **Trajet** : couleurs atténuées (opacité 55 %), ni arc ni année : les départs restent prioritaires.
+- Aube et lumière dorée : texte secondaire éclairci sur l'écran d'accueil pour garder le contraste.
+- Tous ces éléments sont décoratifs (`pointer-events: none`) et animés seulement en opacité.
+
 ### 4.3 Typographie
 
 - Police **Inter** (licence libre OFL), **embarquée** dans l'application : aucun appel à un service de polices en ligne.
@@ -357,6 +375,7 @@ quai/
 │   ├── css/style.css
 │   ├── js/app.js              ← orchestration, rendu, interactions
 │   ├── js/lib.js              ← fonctions pures (formatage, calculs) testées
+│   ├── js/theme.js            ← thème « Ciel » (couleurs du moment, étoiles, soleil et lune)
 │   ├── js/icons.js            ← icônes météo SVG
 │   └── fonts/                 ← Inter (+ licence OFL)
 ├── tests/                     ← tests unitaires Python
@@ -461,8 +480,8 @@ Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 **`GET /api/admin`**, **`POST /api/admin/settings`**, **`POST /api/admin/restart`**, **`POST /api/admin/close-kiosk`**,
 **`POST /api/admin/update/check`**, **`POST /api/admin/update/install`** — interface d'admin
 (appui long de 1,5 s sur l'heure, ou page `/admin`). Réglages modifiables : `night_mode.enabled`,
-`night_mode.start`, `night_mode.end`, `general.show_seconds`, `traffic.only_delays`, `preview.slot`,
-`schedule.weekdays_only`, `ephemeris.enabled`.
+`night_mode.start`, `night_mode.end`, `general.show_seconds`, `general.theme` (`classique` ou `ciel`),
+`traffic.only_delays`, `preview.slot`, `schedule.weekdays_only`, `ephemeris.enabled`.
 Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
 lignes concernées (en mode démo : en mémoire seulement). Le texte obtenu est relu et validé avant
 d'être enregistré : s'il n'est pas valide ou ne contient pas les nouvelles valeurs (table en ligne,

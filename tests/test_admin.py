@@ -93,6 +93,19 @@ class ApplySettingsTest(unittest.TestCase):
         with self.assertRaises(SettingsError):
             apply_settings(base, {"ephemeris.enabled": "non"})
 
+    def test_apply_theme(self):
+        base = make_config()
+        self.assertEqual(settings_of(base)["values"]["general.theme"], "classique")
+        config, written = apply_settings(base, {"general.theme": "Ciel"})
+        self.assertEqual(config.general.theme, "ciel")
+        self.assertEqual(written, {"general.theme": "ciel"})
+        # Le reste des réglages généraux est intact.
+        self.assertEqual(config.general.show_seconds, base.general.show_seconds)
+        self.assertEqual(config.general.port, base.general.port)
+        for bad in ("néon", "", 1, True):
+            with self.assertRaises(SettingsError):
+                apply_settings(base, {"general.theme": bad})
+
     def test_rejects(self):
         base = make_config()
         for changes in ({}, {"general.port": 80}, {"night_mode.enabled": "oui"},
@@ -175,8 +188,9 @@ class TomlWriteTest(unittest.TestCase):
             write_settings(path, {"night_mode.start": "22:00", "night_mode.enabled": False,
                                   "traffic.only_delays": False, "preview.slot": "Soir",
                                   "general.show_seconds": False, "schedule.weekdays_only": True,
-                                  "ephemeris.enabled": False})
+                                  "ephemeris.enabled": False, "general.theme": "ciel"})
             config = load_config(path)
+            self.assertEqual(config.general.theme, "ciel")
             self.assertEqual(config.night_mode.start, time(22, 0))
             self.assertFalse(config.night_mode.enabled)
             self.assertFalse(config.traffic.only_delays)
@@ -215,6 +229,8 @@ class DescribeChangesTest(unittest.TestCase):
         self.assertEqual(describe_changes({"general.show_seconds": False}), "Secondes masquées")
         self.assertEqual(describe_changes({"preview.slot": ""}), "Bouton « Voir » : prochaine plage")
         self.assertEqual(describe_changes({"schedule.weekdays_only": True}), "Trains en semaine seulement")
+        self.assertEqual(describe_changes({"general.theme": "ciel"}), "Thème : Ciel")
+        self.assertEqual(describe_changes({"general.theme": "classique"}), "Thème : Classique")
         self.assertEqual(describe_changes({"ephemeris.enabled": True, "traffic.only_delays": False}),
                          "2 réglages modifiés")
 
@@ -244,6 +260,19 @@ class AdminRoutesTest(unittest.TestCase):
         _, _, body = app.handle("GET", "/api/config")
         self.assertEqual(json.loads(body)["preview_slot"], "Soir")
         self.assertIs(app.transport._config, app.config)
+
+    def test_update_theme(self):
+        app = build_app()
+        _, _, body = app.handle("GET", "/api/config")
+        self.assertEqual(json.loads(body)["theme"], "classique")
+        status, data = post(app, "/api/admin/settings", {"changes": {"general.theme": "ciel"}})
+        self.assertEqual(status, 200)
+        self.assertEqual(data["values"]["general.theme"], "ciel")
+        _, _, body = app.handle("GET", "/api/config")
+        self.assertEqual(json.loads(body)["theme"], "ciel")
+        status, data = post(app, "/api/admin/settings", {"changes": {"general.theme": "néon"}})
+        self.assertEqual(status, 400)
+        self.assertEqual(app.config.general.theme, "ciel")
 
     def test_update_weekdays_only_switches_display(self):
         # Samedi matin : trains affichés, puis heure seule une fois l'option cochée.

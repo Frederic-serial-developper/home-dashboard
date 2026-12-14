@@ -6,7 +6,7 @@
 //  Lance deux serveurs de démo (disposition « Trajet » et « Ambiance »),
 //  un navigateur Chromium sans fenêtre, puis enregistre, en 800×480 et
 //  1280×720 : les deux dispositions, le détail météo, celui d'une ligne, l'éphéméride,
-//  les quatre onglets de l'admin, le QR code d'association et le message affiché quand
+//  les cinq onglets de l'admin, le QR code d'association et le message affiché quand
 //  un téléphone agit ; puis, en 390×844, les écrans de la page du téléphone.
 //  Nécessite Python 3.11+ et un navigateur basé sur Chromium.
 // ─────────────────────────────────────────────────────────────
@@ -112,6 +112,7 @@ async function main() {
     ['detail-ligne', SERVERS.commute.port, '?sheet=line1'],
     ['detail-ephemeride', ambient, '?sheet=ephemeris'],
     ['admin-reglages', ambient, 'admin'],
+    ['admin-theme', ambient, 'admin', 'theme'],
     ['admin-etat', ambient, 'admin', 'status'],
     ['admin-telephones', ambient, 'admin', 'phones'],
     ['admin-association', ambient, 'admin', 'phones', 'pair-start'],
