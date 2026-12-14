@@ -872,17 +872,17 @@ function statusHtml() {
       <span class="adm-src__name">${esc(labels[key] || key)}</span>
       <span class="adm-src__state">${s.last_error ? esc(s.last_error) : `OK · ${esc(L.agoText(s.last_success, nowMs))}`}</span>
     </li>`).join('');
-  const address = system.host === '0.0.0.0'
-    ? `http://${system.hostname}.local:${system.port}/admin`
-    : `Écran du Pi seulement (${system.host})`;
+  const address = L.adminAddress(system);
+  // Un appareil non associé ne reçoit ni la version de Python, ni le fichier de configuration.
   const info = [
     ['Version', `${health.version}${system.commit ? ` · ${system.commit}` : ''}${health.demo ? ' · démo' : ''}`],
     ['En marche depuis', L.durationText(health.uptime_s)],
     ['Clé PRIM', health.prim_key ? 'Renseignée' : 'Absente'],
     ['Adresse', address],
     ['Python', system.python],
-    ['Configuration', system.config_file || 'en mémoire (démo)'],
-  ].map(([k, v]) => `<div class="adm-info__row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+    ['Configuration', readOnly() ? null : system.config_file || 'en mémoire (démo)'],
+  ].filter(([, v]) => v !== null && v !== undefined && v !== '')
+    .map(([k, v]) => `<div class="adm-info__row"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
   return `
     <div class="adm-grid adm-grid--fill">
       <section class="adm-group adm-group--fill">

@@ -7,6 +7,7 @@ import unittest
 import urllib.error
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 from helpers import make_config, paris
 
@@ -496,3 +497,151 @@ class PhoneTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConnectionTimeoutTest(unittest.TestCase):
+    """Une connexion silencieuse est fermée : elle ne garde pas un thread du serveur indéfiniment."""
+
+    def setUp(self):
+        self.server = create_server(build_app(paris(2026, 12, 9, 7, 38)), "127.0.0.1", 0, timeout=0.3)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def closed_by_server(self, request: bytes) -> bytes:
+        with socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=5) as sock:
+            sock.sendall(request)
+            data = b""
+            while True:
+                chunk = sock.recv(65536)  # b"" : le serveur a fermé ; socket.timeout sinon
+                if not chunk:
+                    return data
+                data += chunk
+
+    def test_default_timeout(self):
+        from quai.server import REQUEST_TIMEOUT_S, make_handler
+        from quai.remote import WAIT_S
+        self.assertGreater(REQUEST_TIMEOUT_S, WAIT_S, "la télécommande attend jusqu'à WAIT_S")
+        self.assertEqual(make_handler(build_app(paris(2026, 12, 9, 7, 38))).timeout, REQUEST_TIMEOUT_S)
+
+    def test_idle_connection_closed(self):
+        self.assertEqual(self.closed_by_server(b""), b"")
+
+    def test_truncated_body_closed(self):
+        # Corps annoncé de 10 octets, 2 envoyés : avant, le thread attendait pour toujours.
+        reply = self.closed_by_server(b"POST /api/refresh HTTP/1.1\r\nHost: localhost\r\n"
+                                      b"Content-Type: application/json\r\nContent-Length: 10\r\n\r\n{}")
+        self.assertEqual(reply, b"")
+
+    def test_keep_alive_closed_after_response(self):
+        reply = self.closed_by_server(b"GET /api/health HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        self.assertTrue(reply.startswith(b"HTTP/1.1 200"))
+
+
+class ProxyTest(unittest.TestCase):
+    """Derrière un proxy installé sur le Pi, les requêtes arrivent par 127.0.0.1 : pas les droits de l'écran."""
+
+    def setUp(self):
+        self.calls = []
+        self.app = build_app(paris(2026, 12, 9, 7, 38))
+        self.app.admin = AdminService(None, self.app.reconfigure, lambda: self.calls.append("restart"))
+
+    def test_forwarded_request_is_not_the_screen(self):
+        _, _, body = self.app.handle("GET", "/api/admin", client="127.0.0.1", forwarded=True)
+        self.assertTrue(json.loads(body)["system"]["read_only"])
+        status, _, _ = self.app.handle("POST", "/api/admin/restart", b"{}", "application/json",
+                                       client="127.0.0.1", forwarded=True)
+        self.assertEqual((status, self.calls), (403, []))
+        self.assertFalse(json.loads(self.app.handle("GET", "/api/screen/events?wait=0", client="127.0.0.1",
+                                                    forwarded=True)[2])["enabled"])
+
+    def test_real_server_reads_forward_headers(self):
+        server = create_server(self.app, "127.0.0.1", 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            base = f"http://127.0.0.1:{server.server_address[1]}/api/admin"
+            for header in ("X-Forwarded-For", "Forwarded", "X-Real-IP"):
+                req = urllib.request.Request(base, headers={header: "192.168.1.30"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertTrue(json.loads(resp.read())["system"]["read_only"], header)
+            with urllib.request.urlopen(base, timeout=5) as resp:
+                self.assertFalse(json.loads(resp.read())["system"]["read_only"])
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class RefreshThrottleTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 1000.0
+        self.app = build_app(paris(2026, 12, 9, 7, 38))
+        self.app.refresh_clock = lambda: self.now
+        self.count = 0
+        original = self.app.weather.refresh
+
+        def counted():
+            self.count += 1
+            original()
+
+        self.app.weather.refresh = counted
+
+    def post(self):
+        status, _, body = self.app.handle("POST", "/api/refresh", b"{}", "application/json", client="192.168.1.30")
+        self.assertEqual((status, json.loads(body)), (200, {"ok": True}))
+
+    def test_one_refresh_per_interval(self):
+        from quai.server import REFRESH_MIN_INTERVAL_S
+        self.post()
+        self.post()
+        self.now += REFRESH_MIN_INTERVAL_S - 1
+        self.post()
+        self.assertEqual(self.count, 1, "un appareil qui insiste ne vide pas les caches en boucle")
+        self.now += 1
+        self.post()
+        self.assertEqual(self.count, 2)
+
+
+class StaticCacheTest(unittest.TestCase):
+    def test_etag_and_not_modified(self):
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        status, headers, body = app.handle("GET", "/js/app.js")
+        self.assertEqual(status, 200)
+        etag = headers["ETag"]
+        self.assertRegex(etag, r'^"[0-9a-f]+-[0-9a-f]+"$')
+        status, headers, body = app.handle("GET", "/js/app.js", if_none_match=etag)
+        self.assertEqual((status, body, headers["ETag"]), (304, b"", etag))
+        self.assertEqual(app.handle("GET", "/js/app.js", if_none_match=f'"x", {etag}')[0], 304)
+        self.assertEqual(app.handle("GET", "/js/app.js", if_none_match='"autre"')[0], 200)
+        self.assertEqual(app.handle("GET", "/admin", if_none_match=app.handle("GET", "/")[1]["ETag"])[0], 304)
+
+    def test_real_server_sends_304_without_body(self):
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        server = create_server(app, "127.0.0.1", 0)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            port = server.server_address[1]
+            etag = app.handle("GET", "/js/lib.js")[1]["ETag"].encode()
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                # Deux requêtes sur la même connexion : la 304 n'a pas de corps et la suivante passe.
+                sock.sendall(b"GET /js/lib.js HTTP/1.1\r\nHost: localhost\r\nIf-None-Match: " + etag + b"\r\n\r\n"
+                             b"GET /api/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                data = b""
+                while chunk := sock.recv(65536):
+                    data += chunk
+            self.assertTrue(data.startswith(b"HTTP/1.1 304"))
+            self.assertIn(b"HTTP/1.1 200", data)
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+class ViewerInfoTest(unittest.TestCase):
+    def test_viewer_does_not_see_installation_details(self):
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        app.admin = AdminService(Path("/home/pi/quai/config.toml"), app.reconfigure)
+        viewer = json.loads(app.handle("GET", "/api/admin", client="192.168.1.30")[2])["system"]
+        self.assertIsNone(viewer["python"])
+        self.assertIsNone(viewer["config_file"])
+        screen = json.loads(app.handle("GET", "/api/admin", client="127.0.0.1")[2])["system"]
+        self.assertTrue(screen["python"])
+        self.assertEqual(screen["config_file"], "/home/pi/quai/config.toml")

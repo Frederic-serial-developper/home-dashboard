@@ -300,3 +300,16 @@ test('Palettes : volets qui basculent', () => {
   // Texte plus long que le précédent : les nouveaux caractères basculent.
   assert.deepEqual(L.flapChanges('ab', 'a').map((f) => f.flip), [false, true]);
 });
+
+test('adresse de l\'admin depuis un autre appareil', () => {
+  const sys = { hostname: 'raspberry', port: 8080, pairing_address: 'http://raspberry.local:8080' };
+  assert.equal(L.adminAddress({ ...sys, host: '0.0.0.0' }), 'http://raspberry.local:8080/admin');
+  // Écoute IPv6 sur toutes les interfaces, ou sur une adresse du réseau local : joignable aussi.
+  assert.equal(L.adminAddress({ ...sys, host: '::' }), 'http://raspberry.local:8080/admin');
+  assert.equal(L.adminAddress({ ...sys, host: '192.168.1.20' }), 'http://raspberry.local:8080/admin');
+  // Port 80 : pas de « :80 » dans l'adresse.
+  assert.equal(L.adminAddress({ hostname: 'raspberry', port: 80, host: '0.0.0.0' }), 'http://raspberry.local/admin');
+  for (const host of ['127.0.0.1', 'localhost', '::1']) {
+    assert.equal(L.adminAddress({ ...sys, host }), `Écran du Pi seulement (${host})`);
+  }
+});

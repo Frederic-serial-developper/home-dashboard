@@ -52,6 +52,16 @@ Response = Tuple[int, Dict[str, str], bytes]
 
 #: Taille maximale du corps d'une requête POST (les réglages tiennent en quelques centaines d'octets).
 MAX_BODY = 65536
+#: Une connexion silencieuse (keep-alive inutilisé, corps de requête qui n'arrive pas) est
+#: fermée au bout de ce délai : elle ne bloque pas un thread indéfiniment. Plus long que
+#: l'attente de la télécommande (``remote.WAIT_S``), qui ne doit pas être coupée.
+REQUEST_TIMEOUT_S = 60.0
+#: « À jour » touché plusieurs fois, ou un appareil qui insiste : un seul rechargement des
+#: sources par intervalle (protège le quota PRIM).
+REFRESH_MIN_INTERVAL_S = 10.0
+#: En-têtes ajoutés par un proxy (nginx, Caddy…) : la requête vient alors d'un autre appareil,
+#: même si elle arrive par 127.0.0.1.
+FORWARD_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP")
 
 
 #: Routes ``POST`` de l'admin (toutes en JSON).
@@ -129,6 +139,9 @@ class QuaiApp:
     phones: PhoneRegistry = field(default_factory=lambda: PhoneRegistry(None))
     remote: RemoteHub = field(default_factory=RemoteHub)
     started_at: float = field(default_factory=time.time)
+    #: Horloge du délai entre deux rechargements forcés (remplaçable dans les tests).
+    refresh_clock: Callable[[], float] = time.monotonic
+    _last_refresh: Optional[float] = field(default=None, init=False, repr=False)
 
     @property
     def instance_id(self) -> str:
@@ -146,12 +159,16 @@ class QuaiApp:
             self.ephemeris.reconfigure(config)
 
     def handle(self, method: str, raw_path: str, body: bytes = b"", content_type: str = "",
-               host: str = "localhost", client: str = "127.0.0.1", phone_token: str = "") -> Response:
+               host: str = "localhost", client: str = "127.0.0.1", phone_token: str = "",
+               forwarded: bool = False, if_none_match: str = "") -> Response:
         """Point d'entrée unique, indépendant de ``http.server`` (facile à tester).
 
         :param host: en-tête ``Host`` de la requête.
         :param client: adresse IP de l'appareil qui fait la requête.
         :param phone_token: clé d'un téléphone associé (en-tête ``X-Quai-Phone``), s'il y en a une.
+        :param forwarded: la requête porte un en-tête de proxy (:data:`FORWARD_HEADERS`) : elle
+            vient d'un autre appareil, même relayée par la machine elle-même.
+        :param if_none_match: en-tête ``If-None-Match`` (fichiers déjà en cache dans le navigateur).
         """
         parts = urlsplit(raw_path)
         path = parts.path
@@ -160,7 +177,8 @@ class QuaiApp:
         if sensitive and not host_allowed(host, self.config.general.allowed_hosts):
             log.warning("Requête refusée : en-tête Host inconnu « %s » (%s %s)", host, method, path)
             return _json({"error": "hôte inconnu"}, HTTPStatus.FORBIDDEN)
-        local = is_loopback(client)
+        # L'écran du Pi parle directement au serveur ; un proxy local relaie d'autres appareils.
+        local = is_loopback(client) and not forwarded
         if path.startswith("/api/admin"):
             # Une clé de téléphone désigne la page du téléphone, même ouverte sur le Pi
             # (l'écran lui-même n'en envoie jamais) : ses droits sont ceux d'un téléphone.
@@ -203,14 +221,14 @@ class QuaiApp:
                 # Depuis un téléphone : la page faite pour lui (télécommande, réglages…).
                 return _redirect("/telephone", HTTPStatus.FOUND)
             # Même page que le tableau de bord ; l'interface ouvre l'admin d'elle-même.
-            return self.static("/index.html")
+            return self.static("/index.html", if_none_match)
         if path == "/telephone":
-            return self.static("/telephone.html")
+            return self.static("/telephone.html", if_none_match)
         for page in ("/admin", "/telephone"):
             if path.rstrip("/") == page:
                 # « /admin/ » : les adresses relatives de la page (css/, api/…) seraient fausses.
                 return _redirect(page + (f"?{parts.query}" if parts.query else ""))
-        return self.static(path)
+        return self.static(path, if_none_match)
 
     # ───────────── Téléphones ─────────────
 
@@ -328,6 +346,8 @@ class QuaiApp:
         c = self.config
         assert self.admin is not None
         screen = role == ROLE_SCREEN
+        # Un appareil non associé voit l'état des sources, pas les détails de l'installation.
+        viewer = role == ROLE_VIEWER
         return {
             "screen": self.remote.screen(),
             # La liste des téléphones et le code d'association ne sont montrés que sur le Pi.
@@ -340,15 +360,15 @@ class QuaiApp:
                 "hostname": socket.gethostname().removesuffix(".local"),
                 "host": c.general.host,
                 "port": c.general.port,
-                "python": platform.python_version(),
+                "python": None if viewer else platform.python_version(),
                 "timezone": c.general.timezone,
-                "config_file": str(self.admin.config_path) if self.admin.config_path else None,
+                "config_file": str(self.admin.config_path) if self.admin.config_path and not viewer else None,
                 "can_restart": self.admin.on_restart is not None,
                 "can_close_kiosk": screen and self.admin.on_close_kiosk is not None,
                 "can_update": self.admin.updater is not None,
-                "commit": self.admin.updater.current() if self.admin.updater else None,
+                "commit": self.admin.updater.current() if self.admin.updater and not viewer else None,
                 "deploy_pending": self.admin.updater.deploy_pending() if self.admin.updater else False,
-                "read_only": role == ROLE_VIEWER,
+                "read_only": viewer,
                 "role": role,
                 "device": phone.name if phone else None,
                 "pairing_address": self.pairing_address(),
@@ -401,15 +421,28 @@ class QuaiApp:
         }
 
     def api_refresh(self) -> Dict[str, Any]:
-        """Force le rechargement de toutes les sources (toucher « À jour »)."""
+        """Force le rechargement de toutes les sources (toucher « À jour »).
+
+        Au plus une fois toutes les :data:`REFRESH_MIN_INTERVAL_S` secondes : la route est
+        ouverte à tout le réseau local, et chaque rechargement coûte des appels PRIM.
+        """
+        now = self.refresh_clock()
+        if self._last_refresh is not None and now - self._last_refresh < REFRESH_MIN_INTERVAL_S:
+            log.debug("Rafraîchissement ignoré : le précédent date de moins de %d s", REFRESH_MIN_INTERVAL_S)
+            return {"ok": True}
+        self._last_refresh = now
         self.weather.refresh()
         self.transport.refresh()
         if self.ephemeris is not None:
             self.ephemeris.refresh()
         return {"ok": True}
 
-    def static(self, path: str) -> Response:
-        """Sert un fichier de ``web/`` ; toute sortie du dossier renvoie 404."""
+    def static(self, path: str, if_none_match: str = "") -> Response:
+        """Sert un fichier de ``web/`` ; toute sortie du dossier renvoie 404.
+
+        Chaque fichier porte un ``ETag`` (date de modification et taille) : un navigateur
+        qui a déjà la bonne version reçoit « 304 Not Modified », sans le contenu.
+        """
         relative = unquote(path).lstrip("/") or "index.html"
         root = self.web_root.resolve()
         try:
@@ -423,7 +456,11 @@ class QuaiApp:
             return _not_found()
         content_type = _CONTENT_TYPES.get(target.suffix.lower()) or (
             mimetypes.guess_type(target.name)[0] or "application/octet-stream")
-        headers = {"Content-Type": content_type, "Cache-Control": "no-cache"}
+        stat = target.stat()
+        etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        headers = {"Content-Type": content_type, "Cache-Control": "no-cache", "ETag": etag}
+        if etag in [tag.strip() for tag in if_none_match.split(",")]:
+            return HTTPStatus.NOT_MODIFIED, headers, b""
         return HTTPStatus.OK, headers, target.read_bytes()
 
 
@@ -458,8 +495,11 @@ def _not_found() -> Response:
     return HTTPStatus.NOT_FOUND, {"Content-Type": "text/plain; charset=utf-8"}, "Introuvable".encode("utf-8")
 
 
-def make_handler(app: QuaiApp) -> type:
-    """Crée la classe de gestion des requêtes liée à ``app``."""
+def make_handler(app: QuaiApp, timeout: float = REQUEST_TIMEOUT_S) -> type:
+    """Crée la classe de gestion des requêtes liée à ``app``.
+
+    :param timeout: délai (s) au-delà duquel une connexion silencieuse est fermée.
+    """
 
     class Handler(BaseHTTPRequestHandler):
         server_version = f"quai/{__version__}"
@@ -470,13 +510,16 @@ def make_handler(app: QuaiApp) -> type:
             status, headers, body = app.handle(method, self.path, request_body, content_type,
                                                host=self.headers.get("Host") or "",
                                                client=self.client_address[0],
-                                               phone_token=self.headers.get(PHONE_HEADER) or "")
+                                               phone_token=self.headers.get(PHONE_HEADER) or "",
+                                               forwarded=any(h in self.headers for h in FORWARD_HEADERS),
+                                               if_none_match=self.headers.get("If-None-Match") or "")
             self.send_response(status)
             for name, value in headers.items():
                 self.send_header(name, value)
-            self.send_header("Content-Length", str(len(body)))
+            if status != HTTPStatus.NOT_MODIFIED:  # une réponse 304 n'a jamais de corps
+                self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            if method != "HEAD":
+            if method != "HEAD" and status != HTTPStatus.NOT_MODIFIED:
                 self.wfile.write(body)
 
         def do_GET(self) -> None:  # noqa: N802 - nom imposé par http.server
@@ -492,16 +535,25 @@ def make_handler(app: QuaiApp) -> type:
                 self.close_connection = True
                 self.send_error(error)
                 return
-            self._respond("POST", self.rfile.read(length) if length else b"")
+            try:
+                body = self.rfile.read(length) if length else b""
+            except OSError:  # délai dépassé (socket.timeout), connexion coupée
+                self.close_connection = True
+                return
+            if len(body) < length:  # le client a fermé avant la fin du corps
+                self.close_connection = True
+                return
+            self._respond("POST", body)
 
         def log_message(self, fmt: str, *args: Any) -> None:
             log.debug("%s - %s", self.address_string(), fmt % args)
 
+    Handler.timeout = timeout
     return Handler
 
 
-def create_server(app: QuaiApp, host: str, port: int) -> ThreadingHTTPServer:
+def create_server(app: QuaiApp, host: str, port: int, timeout: float = REQUEST_TIMEOUT_S) -> ThreadingHTTPServer:
     """Crée (sans le démarrer) le serveur HTTP multi-thread."""
-    server = ThreadingHTTPServer((host, port), make_handler(app))
+    server = ThreadingHTTPServer((host, port), make_handler(app, timeout))
     server.daemon_threads = True
     return server

@@ -474,6 +474,23 @@ export function shiftTime(hm, part, delta) {
   return `${pad2(h)}:${pad2(m)}`;
 }
 
+/**
+ * Adresse de l'admin depuis un autre appareil, ou la raison pour laquelle il n'y en a pas.
+ * Le serveur la calcule (`pairing_address` : « http://raspberry.local », sans « :80 ») ;
+ * elle n'est joignable que s'il écoute sur toutes les interfaces (0.0.0.0, ::) ou sur une
+ * adresse du réseau local.
+ * @param {{host: string, hostname: string, port: number, pairing_address?: string}} system
+ */
+export function adminAddress(system) {
+  const host = String(system?.host ?? '');
+  if (['127.0.0.1', 'localhost', '::1'].includes(host) || host.startsWith('127.')) {
+    return `Écran du Pi seulement (${host})`;
+  }
+  const port = Number(system.port) === 80 ? '' : `:${system.port}`;
+  const base = system.pairing_address || `http://${system.hostname}.local${port}`;
+  return `${base}/admin`;
+}
+
 /** Durée lisible : « 45 s », « 12 min », « 3 h 05 », « 2 j 4 h ». */
 export function durationText(seconds) {
   const s = Math.max(0, Math.floor(seconds));
