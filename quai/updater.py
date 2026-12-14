@@ -12,6 +12,8 @@ alors à lancer ``./deploy/update.sh`` en SSH.
    branche suivie), ``git fetch``, liste les nouveaux commits. Rien n'est modifié.
 2. :meth:`Updater.install` — avance rapide sur le commit vu à l'étape 1 et
    rien d'autre, lance les tests ; s'ils échouent, revient au commit d'avant.
+   Sinon, la nouvelle version est mise **à l'essai** : si elle ne démarre pas,
+   :mod:`quai.boot` revient au commit d'avant (voir ce module).
 """
 
 from __future__ import annotations
@@ -84,6 +86,14 @@ class Updater:
                 return None
         return self._current
 
+    def last_rollback(self) -> Optional[Dict[str, str]]:
+        """Dernier retour arrière fait au démarrage (version qui ne démarrait pas), ou ``None``."""
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8")).get("rolled_back")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return data if isinstance(data, dict) else None
+
     def deploy_pending(self) -> bool:
         """Une mise à jour installée depuis l'admin attend ``./deploy/update.sh``."""
         try:
@@ -140,9 +150,14 @@ class Updater:
                 log.warning("Mise à jour annulée, des tests échouent :\n%s", output)
                 raise UpdateError("Mise à jour annulée : des tests échouent", _tail(output))
             self._target = None
+            now = datetime.now(timezone.utc).isoformat()
+            state = self._read_state()
+            state.pop("rolled_back", None)
             if deploy:
-                self._write_state({"deploy_pending": True, "files": deploy, "previous": previous,
-                                   "at": datetime.now(timezone.utc).isoformat()})
+                state.update({"deploy_pending": True, "files": deploy, "previous": previous, "at": now})
+            # À l'essai jusqu'à ce que le serveur redémarré ait tenu une minute (quai.boot).
+            state["probation"] = {"previous": previous, "target": target, "starts": 0, "at": now}
+            self._write_state(state)
             return {"previous": previous[:7], "current": target[:7], "deploy_changed": bool(deploy)}
         finally:
             self._lock.release()
@@ -197,6 +212,13 @@ class Updater:
                 log.warning("git %s : %s", " ".join(args), detail)
             raise UpdateError(error or f"git {args[0]} a échoué", detail)
         return (done.stdout or "").strip()
+
+    def _read_state(self) -> Dict[str, Any]:
+        try:
+            data = json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def _write_state(self, data: Dict[str, Any]) -> None:
         try:

@@ -945,6 +945,9 @@ function updateHtml(system, confirming) {
   const u = admin.update;
   const r = u.result;
   let warning = system.deploy_pending ? 'Une mise à jour attend l\'installation : lancez ./deploy/update.sh en SSH.' : '';
+  // La dernière version installée ne démarrait pas : le Pi est revenu tout seul à la précédente.
+  const back = system.rolled_back;
+  if (back && !warning) warning = L.rollbackText(back);
   let head;
   let body = '';
   if (u.busy === 'check') {

@@ -13,7 +13,15 @@ Exemples ::
 
 from __future__ import annotations
 
-import argparse
+if __name__ == "__main__":
+    # Avant tout autre import : une mise à jour qui ne démarre pas (même une erreur
+    # d'import) est annulée au bout de quelques essais. Voir quai/boot.py.
+    import sys as _sys
+    from .boot import guard_startup, is_server_start
+    if is_server_start(_sys.argv[1:]):
+        guard_startup()
+
+import argparse  # noqa: E402 - après le garde-fou de démarrage
 import dataclasses
 import logging
 import os
@@ -28,6 +36,7 @@ from typing import List, Optional, Tuple
 
 from . import __version__
 from .admin import AdminService
+from .boot import HEALTHY_AFTER_S, confirm_healthy
 from .config import Config, ConfigError, load_config
 from .ephemeris import EphemerisService
 from .demo import DEMO_API_KEY, make_demo_fetch
@@ -167,6 +176,8 @@ def main(argv: Optional[List[str]] = None) -> int:
              mask_secret(config.prim.api_key))
     if args.force_slot:
         log.info("Plage forcée : %s", args.force_slot)
+    if not args.demo:
+        _confirm_update_later(UPDATE_STATE_FILE)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -176,6 +187,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     if restart.is_set():
         _restart_process(argv)
     return 0
+
+
+def _confirm_update_later(state_file: Path, delay_s: float = HEALTHY_AFTER_S) -> threading.Timer:
+    """Après ``delay_s`` secondes de fonctionnement, valide une mise à jour à l'essai (quai.boot)."""
+    def confirm() -> None:
+        if confirm_healthy(state_file):
+            log.info("Mise à jour validée : le serveur fonctionne")
+    timer = threading.Timer(delay_s, confirm)
+    timer.daemon = True
+    timer.start()
+    return timer
 
 
 def _close_kiosk() -> None:

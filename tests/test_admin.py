@@ -406,6 +406,9 @@ class AdminRoutesTest(unittest.TestCase):
             def deploy_pending(self):
                 return True
 
+            def last_rollback(self):
+                return {"from": "bad0000", "to": "abc1234", "at": "2026-12-14T08:00:00+00:00"}
+
             def check(self):
                 return {"current": "abc1234", "available": 1, "commits": [], "deploy_changed": False}
 
@@ -419,6 +422,7 @@ class AdminRoutesTest(unittest.TestCase):
         app = build_app(restart=lambda: calls.append("restart"), updater=fake)
         system = json.loads(app.handle("GET", "/api/admin")[2])["system"]
         self.assertEqual((system["can_update"], system["commit"], system["deploy_pending"]), (True, "abc1234", True))
+        self.assertEqual(system["rolled_back"]["from"], "bad0000")
         self.assertEqual(post(app, "/api/admin/update/check", {})[1]["available"], 1)
         self.assertEqual(calls, [])
         self.assertEqual(post(app, "/api/admin/update/install", {}), (200, fake.install()))

@@ -368,6 +368,7 @@ class QuaiApp:
                 "can_update": self.admin.updater is not None,
                 "commit": self.admin.updater.current() if self.admin.updater and not viewer else None,
                 "deploy_pending": self.admin.updater.deploy_pending() if self.admin.updater else False,
+                "rolled_back": self.admin.updater.last_rollback() if self.admin.updater and not viewer else None,
                 "read_only": viewer,
                 "role": role,
                 "device": phone.name if phone else None,

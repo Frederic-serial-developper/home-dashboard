@@ -1,10 +1,13 @@
 """Tests du point d'entrée (options de la ligne de commande)."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from helpers import PROJECT
 
-from quai.__main__ import _load, _parse_args
+from quai.__main__ import _confirm_update_later, _load, _parse_args
 from quai.config import tomllib
 
 
@@ -26,6 +29,16 @@ class OptionsTest(unittest.TestCase):
     def test_port_zero_is_kept(self):
         # Avant : « --port 0 » (port libre choisi par le système) était ignoré.
         self.assertEqual(load("--port", "0").port, 0)
+
+
+
+class ConfirmUpdateTest(unittest.TestCase):
+    def test_running_server_validates_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "update.json"
+            state.write_text(json.dumps({"probation": {"previous": "a", "target": "b", "starts": 1}}))
+            _confirm_update_later(state, delay_s=0.01).join(5)
+            self.assertEqual(json.loads(state.read_text()), {})
 
 
 if __name__ == "__main__":

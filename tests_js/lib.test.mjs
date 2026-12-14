@@ -313,3 +313,9 @@ test('adresse de l\'admin depuis un autre appareil', () => {
     assert.equal(L.adminAddress({ ...sys, host }), `Écran du Pi seulement (${host})`);
   }
 });
+
+test('retour arrière automatique annoncé dans l\'admin', () => {
+  assert.equal(L.rollbackText({ from: 'abc1234', to: 'def5678' }),
+    'La version abc1234 ne démarrait pas : retour automatique à def5678.');
+  assert.equal(L.rollbackText(null), '');
+});

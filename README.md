@@ -392,8 +392,10 @@ systemd, installation, kiosque), l'admin le signale et un bandeau reste affiché
 Conditions : dossier cloné avec git, branche qui suit le dépôt distant, aucun fichier du dépôt
 modifié sur le Pi (`config.toml` ne compte pas), et `git pull` qui marche sans mot de passe
 (dépôt public en HTTPS, ou clé SSH sans phrase de passe). Sinon, l'admin dit ce qui bloque.
-Si une version installée ainsi ne démarre plus, l'ancien commit est noté dans le journal
-(`journalctl -u quai | grep "Mise à jour"`) : `git reset --hard <commit>` puis
+Une version installée ainsi reste **à l'essai** jusqu'à ce que le serveur ait tourné une minute.
+Si elle ne démarre pas (3 démarrages ratés de suite), le Pi **revient tout seul à la version
+d'avant** et l'admin l'annonce dans l'onglet Maintenance. En dernier recours, l'ancien commit est
+noté dans le journal (`journalctl -u quai | grep "Mise à jour"`) : `git reset --hard <commit>` puis
 `sudo systemctl restart quai`.
 
 ### Sans git

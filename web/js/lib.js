@@ -491,6 +491,12 @@ export function adminAddress(system) {
   return `${base}/admin`;
 }
 
+/** Mise à jour annulée au démarrage : « La version abc1234 ne démarrait pas : retour à def5678. » */
+export function rollbackText(back) {
+  if (!back) return '';
+  return `La version ${back.from || '?'} ne démarrait pas : retour automatique à ${back.to || '?'}.`;
+}
+
 /** Durée lisible : « 45 s », « 12 min », « 3 h 05 », « 2 j 4 h ». */
 export function durationText(seconds) {
   const s = Math.max(0, Math.floor(seconds));
