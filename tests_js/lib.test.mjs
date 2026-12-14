@@ -73,6 +73,12 @@ test("choix du niveau d'alerte", () => {
   assert.deepEqual(L.trafficInfo('info'), { cls: 'warn', text: 'Info trafic' });
   assert.deepEqual(L.trafficInfo('disrupted'), { cls: 'bad', text: 'Perturbé' });
   assert.equal(L.trafficInfo(undefined), null);
+  const works = { start: '22:57', works: true, title: 'x', text: 'x', level: 'disrupted' };
+  assert.deepEqual(L.trafficInfo('normal', [works]), { cls: 'warn', text: 'Travaux prévus à 22:57' });
+  assert.deepEqual(L.trafficInfo('normal', [{ ...works, works: false }]),
+    { cls: 'warn', text: 'Perturbation prévue à 22:57' });
+  assert.deepEqual(L.trafficInfo('disrupted', [works]), { cls: 'bad', text: 'Perturbé' });
+  assert.deepEqual(L.trafficInfo('normal', []), { cls: 'ok', text: 'Trafic normal' });
 });
 
 test('rappel de la prochaine plage', () => {

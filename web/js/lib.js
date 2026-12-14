@@ -162,14 +162,26 @@ export function leaveText(leaveIn) {
   return leaveIn <= 0 ? 'Partez maintenant' : `Partir dans ${leaveIn} min`;
 }
 
-/** Libellé et classe CSS de l'indicateur de trafic. */
-export function trafficInfo(level) {
+/**
+ * Libellé et classe CSS de l'indicateur de trafic. Un trafic normal laisse la place
+ * à la prochaine perturbation annoncée : « Travaux prévus à 22:57 ».
+ */
+export function trafficInfo(level, upcoming = []) {
   switch (level) {
     case 'disrupted': return { cls: 'bad', text: 'Perturbé' };
     case 'info': return { cls: 'warn', text: 'Info trafic' };
-    case 'normal': return { cls: 'ok', text: 'Trafic normal' };
+    case 'normal': {
+      const next = upcoming?.[0];
+      if (next) return { cls: 'warn', text: upcomingText(next) };
+      return { cls: 'ok', text: 'Trafic normal' };
+    }
     default: return null;
   }
+}
+
+/** « Travaux prévus à 22:57 » / « Perturbation prévue à 22:57 ». */
+export function upcomingText(upcoming) {
+  return `${upcoming.works ? 'Travaux prévus' : 'Perturbation prévue'} à ${upcoming.start}`;
 }
 
 /**

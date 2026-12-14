@@ -46,7 +46,7 @@ class TrafficTest(unittest.TestCase):
 
     def test_normal_level(self):
         report = parse_line_reports({"disruptions": []}, NOW)
-        self.assertEqual(report.to_dict(), {"level": NORMAL, "messages": []})
+        self.assertEqual(report.to_dict(), {"level": NORMAL, "messages": [], "upcoming": []})
 
     def test_disrupted_by_severity_name(self):
         self.assertEqual(disruption_level({"severity": {"name": "Bloquante", "effect": "UNKNOWN_EFFECT"}}), DISRUPTED)
@@ -113,6 +113,39 @@ class TrafficTest(unittest.TestCase):
         self.assertFalse(is_delay_or_cancellation(works))
         works_category = {"category": "Travaux", "messages": [{"text": "Retards possibles"}]}
         self.assertFalse(is_delay_or_cancellation(works_category))
+
+    def test_upcoming_works_announced(self):
+        # Interruption du soir publiée « future » : annoncée sans changer le niveau.
+        evening = paris(2026, 12, 14, 19, 19)
+        works = {
+            "id": "w", "status": "future", "cause": "travaux",
+            "severity": {"effect": "SIGNIFICANT_DELAYS"},
+            "application_periods": [{"begin": "20261215T225700", "end": "20261216T021300"},
+                                    {"begin": "20261214T225700", "end": "20261215T021300"},
+                                    {"begin": "20261209T225700", "end": "20261210T021300"}],
+            "messages": [{"text": "<p>Le trafic est interrompu entre La Verrière et La Défense.</p>"}],
+        }
+        report = parse_line_reports({"disruptions": [works]}, evening, only_delays=True)
+        self.assertEqual(report.level, NORMAL)
+        self.assertEqual(report.messages, ())
+        self.assertEqual(len(report.upcoming), 1)
+        upcoming = report.upcoming[0]
+        self.assertEqual((upcoming.start, upcoming.works, upcoming.level), ("22:57", True, DISRUPTED))
+        self.assertIn("interrompu", upcoming.text)
+        self.assertEqual(report.to_dict()["upcoming"][0]["start"], "22:57")
+
+    def test_upcoming_outside_window_or_equipment_ignored(self):
+        far = {"status": "future", "severity": {"effect": "NO_SERVICE"},
+               "application_periods": [{"begin": "20261210T080000", "end": "20261210T090000"}],
+               "messages": [{"text": "Trafic interrompu demain"}]}
+        lift = {"status": "future", "tags": ["Ascenseur"],
+                "application_periods": [{"begin": "20261209T090000", "end": "20261209T100000"}],
+                "messages": [{"text": "Panne d'un ascenseur"}]}
+        strike = {"status": "future", "cause": "perturbation", "severity": {"effect": "REDUCED_SERVICE"},
+                  "application_periods": [{"begin": "20261209T170000", "end": "20261209T200000"}],
+                  "messages": [{"text": "Mouvement social : trains supprimés"}]}
+        report = parse_line_reports({"disruptions": [far, lift, strike]}, NOW)
+        self.assertEqual([(u.start, u.works) for u in report.upcoming], [("17:00", False)])
 
     def test_malformed(self):
         with self.assertRaises(ValueError):

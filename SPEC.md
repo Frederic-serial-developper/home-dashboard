@@ -122,6 +122,9 @@ Une carte par ligne, empilées verticalement.
 - Gare de départ en petit : « depuis La Verrière ».
 - Indicateur d'état du trafic à droite :
   - point vert + « Trafic normal » ;
+  - point orange + « Travaux prévus à 22:57 » (ou « Perturbation prévue à … ») quand le trafic est
+    normal mais qu'une perturbation commence dans les 12 heures (mêmes filtres, pannes d'équipement
+    exclues) ; son message apparaît dans le détail de la ligne ;
   - point orange + « Info trafic » (retards, ou travaux et information si `only_delays = false`) ;
   - point rouge + « Perturbé » (trafic interrompu ou fortement perturbé).
 
@@ -698,7 +701,7 @@ Lancement : `python3 -m unittest discover -s tests -v`
 | `config` | Fichier valide ; valeurs par défaut ; heure invalide ; ligne inconnue dans une plage ; couleur invalide ; clé API par variable d'environnement |
 | `schedule` | Avant / pendant / après une plage ; bornes exactes (06:00 inclus, 10:00 exclu) ; plage passant minuit ; filtre par jour ; chevauchement ; calcul de la prochaine plage (même jour, lendemain, après le week-end) ; plage forcée |
 | `siri` | Lecture d'une réponse réelle enregistrée ; filtre ligne + destination ; comparaison sans accents ; repli si la réponse n'a aucun code de ligne, aucun train d'une autre ligne si la ligne attendue est absente ; calcul du retard ; train supprimé ; voie absente ; départs passés écartés ; tri et limite ; réponse vide ou malformée |
-| `traffic` | Perturbation active ; perturbation future ignorée ; niveau `disrupted` / `info` / `normal` ; suppression du HTML ; dédoublonnage ; filtre retards / suppressions |
+| `traffic` | Perturbation active ; perturbation future annoncée dans les 12 h (sinon ignorée) ; niveau `disrupted` / `info` / `normal` ; suppression du HTML ; dédoublonnage ; filtre retards / suppressions |
 | `weather` | Lecture d'une réponse Open-Meteo ; correspondance de tous les codes météo ; icônes jour/nuit ; découpage des 6 prochaines heures à partir de l'heure courante |
 | `ephemeris` | Lecture d'une réponse Wikipédia réelle ; nettoyage du texte (renvois d'illustration, majuscule, point) ; années négatives ; cache par jour ; erreur avec et sans faits déjà reçus ; désactivée → aucun appel |
 | `cache` | Valeur fraîche ; expiration ; conservation de la dernière valeur si erreur |

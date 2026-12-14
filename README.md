@@ -54,7 +54,8 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
 
 ### Trains (source : API PRIM d'Île-de-France Mobilités, clé gratuite)
 - Une carte par ligne : pastille aux couleurs de la ligne, direction, gare de départ, état du trafic
-  (● vert *Trafic normal*, ● orange *Info trafic*, ● rouge *Perturbé*).
+  (● vert *Trafic normal*, ● orange *Info trafic*, ● rouge *Perturbé*) ; une perturbation qui
+  commence dans les 12 heures remplace « Trafic normal » : ● orange *Travaux prévus à 22:57*.
 - Les 3 prochains départs : délai en grand (« 4 min », « À quai », « Départ »), heure, voie, code mission.
 - **Retard** : heure prévue barrée, nouvelle heure en orange et badge « +3 min ».
 - **Suppression** : ligne en rouge, « Supprimé », heure barrée.

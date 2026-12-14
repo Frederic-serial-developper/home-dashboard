@@ -534,7 +534,7 @@ function departuresHtml(panel, limit, nowMs) {
 }
 
 function trafficHtml(panel) {
-  const info = L.trafficInfo(panel.traffic?.level);
+  const info = L.trafficInfo(panel.traffic?.level, panel.traffic?.upcoming);
   return info ? `<span class="traffic traffic--${info.cls}"><i></i>${info.text}</span>` : '';
 }
 
@@ -649,7 +649,10 @@ function ephemerisSheetHtml() {
 
 function lineSheetHtml(panel) {
   const nowMs = Date.now();
-  const messages = panel.traffic?.messages || [];
+  const messages = [
+    ...(panel.traffic?.messages || []),
+    ...(panel.traffic?.upcoming || []).map((u) => ({ ...u, title: `${L.upcomingText(u)} — ${u.title}` })),
+  ];
   const title = `
     <div class="sheet-title" style="--line:${esc(panel.color)}">
       <span class="badge">${esc(panel.line)}</span>

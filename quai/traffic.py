@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -53,6 +53,8 @@ WORKS_WORDS = ("travaux",)
 #: Tags (normalisés) des pannes d'équipement en gare. IDFM les publie avec
 #: l'effet SIGNIFICANT_DELAYS alors qu'elles ne retardent aucun train.
 EQUIPMENT_TAG_WORDS = ("ascenseur", "escalator", "escalier")
+#: Une perturbation à venir est annoncée si elle commence dans ce délai.
+UPCOMING_WINDOW = timedelta(hours=12)
 
 
 @dataclass(frozen=True)
@@ -68,14 +70,31 @@ class TrafficMessage:
 
 
 @dataclass(frozen=True)
+class UpcomingDisruption:
+    """Une perturbation qui n'a pas encore commencé (« travaux prévus à 22:57 »)."""
+
+    title: str
+    text: str
+    level: str
+    start: str  # heure locale « HH:MM »
+    works: bool  # travaux programmés
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"title": self.title, "text": self.text, "level": self.level,
+                "start": self.start, "works": self.works}
+
+
+@dataclass(frozen=True)
 class TrafficReport:
-    """État du trafic d'une ligne : niveau global et messages en cours."""
+    """État du trafic d'une ligne : niveau global, messages en cours et à venir."""
 
     level: str = NORMAL
     messages: Tuple[TrafficMessage, ...] = ()
+    upcoming: Tuple[UpcomingDisruption, ...] = ()
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"level": self.level, "messages": [m.to_dict() for m in self.messages]}
+        return {"level": self.level, "messages": [m.to_dict() for m in self.messages],
+                "upcoming": [u.to_dict() for u in self.upcoming]}
 
 
 class _TextExtractor(HTMLParser):
@@ -132,6 +151,26 @@ def is_active(disruption: Dict[str, Any], now: datetime) -> bool:
         if begin and begin <= local_now and (end is None or local_now < end):
             return True
     return False
+
+
+def next_start(disruption: Dict[str, Any], now: datetime) -> Optional[datetime]:
+    """Début (heure locale) de la prochaine période d'application, après ``now``."""
+    local_now = now.replace(tzinfo=None)
+    starts = [begin for period in disruption.get("application_periods") or []
+              if isinstance(period, dict)
+              for begin in [_parse_navitia_time(period.get("begin"))]
+              if begin and begin > local_now]
+    return min(starts, default=None)
+
+
+def is_works(disruption: Dict[str, Any]) -> bool:
+    """Vrai si la perturbation est liée à des travaux programmés."""
+    context = normalize(f"{disruption.get('cause', '')} {disruption.get('category', '')}")
+    if any(word in context for word in WORKS_WORDS):
+        return True
+    text = normalize(" ".join(strip_html(str(m.get("text", "")))
+                              for m in disruption.get("messages") or [] if isinstance(m, dict)))
+    return "travaux" in text
 
 
 def is_equipment_outage(disruption: Dict[str, Any]) -> bool:
@@ -204,17 +243,26 @@ def _messages_by_channel(disruption: Dict[str, Any]) -> Tuple[str, str]:
 def parse_line_reports(payload: Any, now: datetime, only_delays: bool = False) -> TrafficReport:
     """Construit l'état du trafic à partir d'une réponse ``line_reports``.
 
-    Les perturbations futures ou passées sont ignorées ; les messages identiques
-    (même texte) ne sont affichés qu'une fois ; les plus graves viennent en premier.
-    Avec ``only_delays``, seuls les retards et suppressions sont gardés
-    (voir :func:`is_delay_or_cancellation`).
+    Les perturbations passées sont ignorées ; celles qui commencent dans les
+    :data:`UPCOMING_WINDOW` à venir sont gardées à part (``upcoming``), les plus
+    proches d'abord ; les messages identiques (même texte) ne sont affichés
+    qu'une fois ; les plus graves viennent en premier. Avec ``only_delays``,
+    seuls les retards et suppressions sont gardés (voir
+    :func:`is_delay_or_cancellation`). Les pannes d'équipement ne sont jamais
+    annoncées à l'avance.
     """
     if not isinstance(payload, dict):
         raise ValueError("Réponse info trafic inattendue")
     seen = set()
     messages: List[TrafficMessage] = []
+    upcoming: List[Tuple[datetime, UpcomingDisruption]] = []
     for disruption in payload.get("disruptions") or []:
-        if not isinstance(disruption, dict) or not is_active(disruption, now):
+        if not isinstance(disruption, dict):
+            continue
+        active = is_active(disruption, now)
+        start = None if active else next_start(disruption, now)
+        if not active and (start is None or start - now.replace(tzinfo=None) > UPCOMING_WINDOW
+                           or disruption.get("status") == "past" or is_equipment_outage(disruption)):
             continue
         if only_delays and not is_delay_or_cancellation(disruption):
             continue
@@ -223,7 +271,13 @@ def parse_line_reports(payload: Any, now: datetime, only_delays: bool = False) -
         if not key or key in seen:
             continue
         seen.add(key)
-        messages.append(TrafficMessage(title, text, disruption_level(disruption)))
+        level = disruption_level(disruption)
+        if active:
+            messages.append(TrafficMessage(title, text, level))
+        else:
+            upcoming.append((start, UpcomingDisruption(title, text, level, start.strftime("%H:%M"),
+                                                       is_works(disruption))))
     messages.sort(key=lambda m: -_RANK[m.level])
+    upcoming.sort(key=lambda item: item[0])
     level = messages[0].level if messages else NORMAL
-    return TrafficReport(level, tuple(messages))
+    return TrafficReport(level, tuple(messages), tuple(u for _, u in upcoming))
