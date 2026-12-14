@@ -357,7 +357,7 @@ class PhoneTest(unittest.TestCase):
 
     def test_pairing_url_uses_local_name(self):
         _, start = self.call("POST", "/api/admin/pair/start", {}, client="127.0.0.1")
-        self.assertRegex(start["url"], r"^http://quai\.local:8080/telephone#code=[\w-]{20,}$")  # démo
+        self.assertRegex(start["url"], r"^http://raspberry\.local:8080/telephone#code=[\w-]{20,}$")  # démo
         self.assertTrue(start["active"])
 
     def test_pairing_needs_reachable_server(self):

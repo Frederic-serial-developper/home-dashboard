@@ -111,9 +111,9 @@ après 3 minutes sans toucher.
 Un téléphone **associé** sert de télécommande et d'admin, depuis le Wi-Fi de la maison.
 
 **Prérequis** : `host = "0.0.0.0"` dans la section `[general]` de `config.toml` (puis
-`sudo systemctl restart quai`), et le Pi nommé `quai` sur le réseau, pour qu'il réponde à
-l'adresse **`http://quai.local:8080`** : `sudo raspi-config` → *System Options* → *Hostname* → `quai`,
-puis redémarrer le Pi.
+`sudo systemctl restart quai`). Le QR code utilise le nom du Pi sur le réseau (commande
+`hostname`) : un Pi nommé `raspberry` répond à **`http://raspberry.local:8080`**. Pour changer ce nom :
+`sudo raspi-config` → *System Options* → *Hostname*, puis redémarrer le Pi.
 
 **Associer un téléphone** (une fois) :
 1. Sur l'écran : appui long sur l'heure → onglet **Téléphones** → **Associer un téléphone**.
@@ -122,7 +122,7 @@ puis redémarrer le Pi.
 3. Donner un nom au téléphone (« Téléphone de Fred ») et toucher **Associer**.
 4. Conseillé : *Partager* → **Sur l'écran d'accueil**, pour l'ouvrir comme une application.
 
-La page du téléphone (`http://quai.local:8080/telephone`) a quatre onglets :
+La page du téléphone (`http://raspberry.local:8080/telephone`) a quatre onglets :
 
 | Onglet | Contenu |
 |--------|---------|
@@ -391,7 +391,7 @@ Si une version installée ainsi ne démarre plus, l'ancien commit est noté dans
 | L'écran se met en veille | `sudo raspi-config nonint do_blanking 1`, puis redémarrer |
 | Afficher les trains en dehors des plages pour tester | `python3 -m quai --force-slot Matin` (après `sudo systemctl stop quai`) |
 | « Le Pi n'est pas joignable depuis le réseau » en associant un téléphone | Mettre `host = "0.0.0.0"` dans `[general]`, puis `sudo systemctl restart quai` |
-| Le téléphone n'ouvre pas `quai.local` | Vérifier qu'il est sur le Wi-Fi de la maison et que le Pi s'appelle `quai` (`hostname`) ; sinon, ouvrir `http://<adresse IP du Pi>:8080/telephone` et associer de nouveau |
+| Le téléphone n'ouvre pas `raspberry.local` | Vérifier qu'il est sur le Wi-Fi de la maison et le nom du Pi (`hostname`) ; sinon, ouvrir `http://<adresse IP du Pi>:8080/telephone` et associer de nouveau |
 | Télécommande : « écran injoignable » | L'affichage du Pi est fermé ou figé : le rouvrir (`deploy/kiosk.sh start`) ou redémarrer le service |
 | Téléphone perdu | Sur l'écran : admin → Téléphones → **Retirer** |
 

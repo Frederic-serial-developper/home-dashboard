@@ -231,11 +231,11 @@ class QuaiApp:
         return _json({"token": token, "name": phone.name})
 
     def pairing_address(self) -> str:
-        """Adresse du Pi vue depuis un téléphone : son nom sur le réseau local (« quai.local »).
+        """Adresse du Pi vue depuis un téléphone : son nom sur le réseau local (« raspberry.local »).
 
-        En démo, toujours « quai » : les captures d'écran ne montrent pas le nom de l'ordinateur.
+        En démo, toujours « raspberry » : les captures d'écran ne montrent pas le nom de l'ordinateur.
         """
-        machine = "quai" if self.demo else socket.gethostname().lower().removesuffix(".local")
+        machine = "raspberry" if self.demo else socket.gethostname().lower().removesuffix(".local")
         port = self.config.general.port
         return f"http://{machine}.local{'' if port == 80 else f':{port}'}"
 
