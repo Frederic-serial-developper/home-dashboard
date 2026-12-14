@@ -239,9 +239,53 @@ test('couverture du ciel et année en filigrane', () => {
   assert.equal(L.skyCover('clear'), 'clear');
   assert.equal(L.skyCover(undefined), 'clear');
   assert.equal(L.skyCover('partly'), 'partly');
+  // Icônes envoyées par le serveur : le moment de la journée est précisé.
+  assert.equal(L.skyCover('clear-night'), 'clear');
+  assert.equal(L.skyCover('clear-day'), 'clear');
+  assert.equal(L.skyCover('partly-night'), 'partly');
   for (const icon of ['cloudy', 'fog', 'drizzle', 'rain', 'snow', 'storm']) assert.equal(L.skyCover(icon), 'overcast');
   assert.equal(L.yearMark('1804'), '1804');
   assert.equal(L.yearMark('44 av. J.-C.'), '44');
   assert.equal(L.yearMark(''), '');
   assert.equal(L.yearMark(undefined), '');
+});
+
+test('Fenêtre : ce qui tombe derrière la vitre', () => {
+  assert.equal(L.precipitation('rain'), 'rain');
+  assert.equal(L.precipitation('drizzle'), 'rain');
+  assert.equal(L.precipitation('snow'), 'snow');
+  assert.equal(L.precipitation('storm'), 'storm');
+  assert.equal(L.precipitation('fog'), 'fog');
+  for (const icon of ['clear-day', 'partly-night', 'cloudy', undefined]) assert.equal(L.precipitation(icon), 'none');
+});
+
+test('tirage reproductible des décors', () => {
+  const a = L.seededRandom(7);
+  const b = L.seededRandom(7);
+  const values = Array.from({ length: 5 }, () => a());
+  assert.deepEqual(values, Array.from({ length: 5 }, () => b()));
+  assert.ok(values.every((v) => v >= 0 && v < 1));
+  assert.notDeepEqual(values, Array.from({ length: 5 }, L.seededRandom(8)));
+});
+
+test('Orbite : angles des anneaux', () => {
+  // 15:02:30, lever 08:41, coucher 16:56.
+  const a = L.orbitAngles({ hour: 15, minute: 2, second: 30 }, 521, 1016);
+  assert.equal(a.day, 225.5);
+  assert.equal(a.minute, 15);
+  assert.equal(a.second, 180);
+  assert.equal(a.rise, 130.25);
+  assert.equal(a.set, 254);
+  // Minuit en haut ; lever et coucher inconnus : 6 h et 18 h.
+  const night = L.orbitAngles({ hour: 0, minute: 0, second: 0 }, NaN, NaN);
+  assert.deepEqual(night, { day: 0, minute: 0, second: 0, rise: 90, set: 270 });
+});
+
+test('Palettes : volets qui basculent', () => {
+  assert.deepEqual(L.flapChanges('15:03', '15:02').map((f) => f.flip), [false, false, false, false, true]);
+  assert.equal(L.flapChanges('15:03', '15:02')[4].prev, '2');
+  // Premier affichage : tout bascule depuis un blanc.
+  assert.ok(L.flapChanges('09', '').every((f) => f.flip && f.prev === ' '));
+  // Texte plus long que le précédent : les nouveaux caractères basculent.
+  assert.deepEqual(L.flapChanges('ab', 'a').map((f) => f.flip), [false, true]);
 });

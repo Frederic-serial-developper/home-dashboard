@@ -289,6 +289,31 @@ le thème **Classique** (palette ci-dessus) reste celui par défaut et n'est pas
 - Aube et lumière dorée : texte secondaire éclairci sur l'écran d'accueil pour garder le contraste.
 - Tous ces éléments sont décoratifs (`pointer-events: none`) et animés seulement en opacité.
 
+### 4.2 ter Thèmes animés (facultatifs)
+
+Aurore, Fenêtre, Palettes, Orbite et Néon (`[general] theme = "aurore"`, `"fenetre"`, `"palettes"`,
+`"orbite"`, `"neon"` ; accents acceptés). Règles communes :
+
+- Un calque décoratif par thème (`.fx--…`, `pointer-events: none`), invisible tant que le thème n'est pas
+  choisi ; ses animations ne sont déclarées que pour le thème actif. Seules `transform` et `opacity` sont
+  animées. Étoiles, gouttes et flocons sont placés une fois, par un tirage reproductible.
+- **Trajet** : décor atténué (opacité 50 %), cartes plus opaques (`rgba(6,9,16,0.6)`).
+- Aucun élément décoratif ne recouvre une cible tactile.
+
+| Thème | Écran |
+|-------|-------|
+| Aurore | Trois voiles en dégradé radial qui ondulent (22–34 s), stries verticales qui glissent, étoiles qui scintillent, montagnes en silhouette. Ciel couvert : voiles à 40 %, étoiles à 15 % (même couverture que « Ciel ») |
+| Fenêtre | Lumières floues de la ville, vitre légèrement teintée, voile sombre au centre pour la lisibilité. Selon l'icône météo : pluie et drizzle → pluie oblique et gouttes qui glissent ; neige → flocons qui se balancent ; orage → pluie et éclairs ; brouillard → brume qui dérive ; sinon rien ne tombe. Fond plus clair le jour |
+| Palettes | Horloge sur volets (`clockHtml`) : seul le volet qui change bascule (moitié haute de l'ancien caractère rabattue en 0,3 s) ; tout bascule à l'arrivée sur le thème. Date sur petits volets, fait de l'éphéméride en capitales, lettre par lettre (12 ms d'écart), mots jamais coupés |
+| Orbite | Disposition Ambiance en deux colonnes : anneaux à gauche (24 h doré du lever au coucher réels, 6 h–18 h s'ils sont inconnus ; secondes ; minutes), heure au centre ; date et éphéméride à droite. Les anneaux tournent en 1 s linéaire, sans tour à l'envers au passage de 59 à 0 |
+| Néon | Soleil rayé derrière l'heure, ligne d'horizon à 66 %, sol quadrillé en perspective qui défile ; heure rose lumineuse (allumage qui grésille, puis léger scintillement toutes les 9 s), date en capitales bleues, éphéméride et météo sur fond sombre |
+
+**Admin** : les thèmes sont présentés en carrousel (cartes avec vignette, 2 cartes et le début de la
+suivante à l'écran), aimanté carte par carte. Défilement au doigt natif ; à la souris (ou écran tactile
+vu comme une souris) par glissement, sans choisir le thème sous le pointeur. Flèches (d'une page) et un
+point par thème (jusqu'à sa carte, point vert pour le thème choisi). La position est gardée d'un rendu à
+l'autre ; à l'ouverture, le carrousel montre le thème choisi.
+
 ### 4.3 Typographie
 
 - Police **Inter** (licence libre OFL), **embarquée** dans l'application : aucun appel à un service de polices en ligne.
@@ -375,7 +400,7 @@ quai/
 │   ├── css/style.css
 │   ├── js/app.js              ← orchestration, rendu, interactions
 │   ├── js/lib.js              ← fonctions pures (formatage, calculs) testées
-│   ├── js/theme.js            ← thème « Ciel » (couleurs du moment, étoiles, soleil et lune)
+│   ├── js/theme.js            ← thèmes « Ciel », Aurore, Fenêtre, Palettes, Orbite et Néon
 │   ├── js/icons.js            ← icônes météo SVG
 │   └── fonts/                 ← Inter (+ licence OFL)
 ├── tests/                     ← tests unitaires Python
@@ -480,7 +505,7 @@ Valeurs possibles de `traffic.level` : `normal`, `info`, `disrupted`.
 **`GET /api/admin`**, **`POST /api/admin/settings`**, **`POST /api/admin/restart`**, **`POST /api/admin/close-kiosk`**,
 **`POST /api/admin/update/check`**, **`POST /api/admin/update/install`** — interface d'admin
 (appui long de 1,5 s sur l'heure, ou page `/admin`). Réglages modifiables : `night_mode.enabled`,
-`night_mode.start`, `night_mode.end`, `general.show_seconds`, `general.theme` (`classique` ou `ciel`),
+`night_mode.start`, `night_mode.end`, `general.show_seconds`, `general.theme` (`classique`, `ciel`, `aurore`, `fenetre`, `palettes`, `orbite` ou `neon`),
 `traffic.only_delays`, `preview.slot`, `schedule.weekdays_only`, `ephemeris.enabled`.
 Ils sont validés, appliqués sans redémarrage, puis écrits dans `config.toml` en ne modifiant que les
 lignes concernées (en mode démo : en mémoire seulement). Le texte obtenu est relu et validé avant

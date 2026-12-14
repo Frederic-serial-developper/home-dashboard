@@ -26,6 +26,48 @@
     <div class="ciel__arc js-arc"></div>
     <div class="ciel__year js-year"></div>
   </div>
+  <!-- Thèmes animés (un calque chacun, invisible et immobile si son thème n'est pas choisi).
+       Purement décoratifs : aucun ne capte de toucher. Étoiles, gouttes et flocons : js/theme.js. -->
+  <div class="fx fx--aurore js-fx-aurore" aria-hidden="true">
+    <div class="fx__bg"></div>
+    <div class="fx__stars js-fx-stars"></div>
+    <div class="fx__scene">
+      <div class="aurore__band aurore__band--1"></div>
+      <div class="aurore__band aurore__band--2"></div>
+      <div class="aurore__band aurore__band--3"></div>
+      <div class="aurore__rays"><i></i></div>
+    </div>
+    <svg class="aurore__hills" viewBox="0 0 800 140" preserveAspectRatio="none">
+      <path d="M0 70L70 46L130 64L210 28L280 58L350 40L420 66L500 34L570 60L640 42L720 62L800 38V140H0Z" fill="#050A14"/>
+      <path d="M0 96L90 80L170 92L260 74L360 94L460 78L560 92L660 76L800 90V140H0Z" fill="#02050B"/>
+    </svg>
+  </div>
+  <div class="fx fx--fenetre js-fx-fenetre" aria-hidden="true">
+    <div class="fx__bg"></div>
+    <div class="fenetre__bokeh js-fx-bokeh"></div>
+    <div class="fenetre__glass"></div>
+    <div class="fenetre__fog"></div>
+    <div class="fenetre__rain js-fx-rain"></div>
+    <div class="fenetre__beads js-fx-beads"></div>
+    <div class="fenetre__snow js-fx-snow"></div>
+    <div class="fenetre__flash"></div>
+    <div class="fenetre__shade"></div>
+  </div>
+  <div class="fx fx--palettes" aria-hidden="true">
+    <div class="fx__bg"></div>
+  </div>
+  <div class="fx fx--orbite js-fx-orbite" aria-hidden="true">
+    <div class="fx__bg"></div>
+    <div class="orbite__sky"><div class="fx__stars js-fx-stars"></div></div>
+  </div>
+  <div class="fx fx--neon" aria-hidden="true">
+    <div class="fx__bg"></div>
+    <div class="fx__scene">
+      <div class="neon__sun"><i></i></div>
+      <div class="neon__floor"><i></i></div>
+      <div class="neon__horizon"></div>
+    </div>
+  </div>
 
   <main class="app" data-layout="ambient">
     <!-- Disposition « Trajet » : plage horaire active -->
@@ -54,6 +96,16 @@
         <button class="ambient__hint tap js-hint" data-action="peek" aria-label="Afficher les trains pendant 30 secondes"></button>
       </div>
       <div class="ambient__center">
+        <!-- Thème « Orbite » : anneaux du jour, des secondes et des minutes autour de l'heure -->
+        <div class="orbit js-orbit" aria-hidden="true">
+          <div class="orbit__day"></div>
+          <div class="orbit__arm orbit__arm--day"><i class="orbit__sun"></i></div>
+          <div class="orbit__ticks"></div>
+          <div class="orbit__arm orbit__arm--second"><i class="orbit__dot"></i></div>
+          <div class="orbit__track"></div>
+          <div class="orbit__arm orbit__arm--minute"><i class="orbit__moon"></i></div>
+          <div class="orbit__glow"></div>
+        </div>
         <button class="clock clock--big tap js-clock" data-action="dim" aria-label="Luminosité"></button>
         <div class="date date--big js-date"></div>
         <!-- Éphéméride : un fait du jour à la fois ; un toucher les montre tous -->

@@ -305,9 +305,69 @@ export function moonPath(phase, cx, cy, r) {
  * @param {string|undefined} icon
  */
 export function skyCover(icon) {
-  if (!icon || icon === 'clear') return 'clear';
-  if (icon === 'partly') return 'partly';
+  // Le serveur précise le moment : « clear-day », « clear-night », « partly-night »…
+  if (!icon || icon.startsWith('clear')) return 'clear';
+  if (icon.startsWith('partly')) return 'partly';
   return 'overcast';
+}
+
+// ───────────────────────────── Thèmes animés ─────────────────────────────
+
+/**
+ * Ce qui tombe derrière la vitre (thème « Fenêtre ») d'après l'icône météo.
+ * @param {string|undefined} icon
+ * @returns {'rain'|'snow'|'storm'|'fog'|'none'}
+ */
+export function precipitation(icon) {
+  if (icon === 'rain' || icon === 'drizzle') return 'rain';
+  if (icon === 'snow' || icon === 'storm' || icon === 'fog') return icon;
+  return 'none';
+}
+
+/**
+ * Tirage pseudo-aléatoire reproductible (même décor à chaque chargement).
+ * @param {number} seed entier > 0
+ * @returns {() => number} nombres dans [0, 1[
+ */
+export function seededRandom(seed) {
+  let s = seed;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return s / 2147483647;
+  };
+}
+
+/**
+ * Angles des anneaux du thème « Orbite », en degrés (0 = en haut, sens des aiguilles d'une montre).
+ * - `day` : l'heure sur l'anneau de 24 h (minuit en haut) ;
+ * - `minute` : la minute (un tour par heure) ; `second` : la seconde (un tour par minute) ;
+ * - `rise`, `set` : lever et coucher du soleil sur l'anneau de 24 h (6 h et 18 h s'ils sont inconnus).
+ * @param {{hour: number, minute: number, second: number}} parts
+ * @param {number} sunriseMin @param {number} sunsetMin (NaN si inconnues)
+ */
+export function orbitAngles(parts, sunriseMin, sunsetMin) {
+  const r = (n) => Math.round(n * 100) / 100;
+  const known = validSun(sunriseMin, sunsetMin);
+  return {
+    day: r(((parts.hour * 60 + parts.minute) / DAY_MIN) * 360),
+    minute: r((parts.minute + parts.second / 60) * 6),
+    second: parts.second * 6,
+    rise: r(((known ? sunriseMin : 360) / DAY_MIN) * 360),
+    set: r(((known ? sunsetMin : 1080) / DAY_MIN) * 360),
+  };
+}
+
+/**
+ * Volets du thème « Palettes » : chaque caractère, et celui qu'il remplace s'il vient de changer.
+ * Sans texte précédent (premier affichage), tous les volets basculent depuis un blanc.
+ * @param {string} text @param {string} previous
+ * @returns {{c: string, prev: string, flip: boolean}[]}
+ */
+export function flapChanges(text, previous) {
+  return [...text].map((c, i) => {
+    const prev = previous ? [...previous][i] ?? ' ' : ' ';
+    return { c, prev, flip: !previous || prev !== c };
+  });
 }
 
 /** Année de l'éphéméride affichée en filigrane : ses chiffres (« 44 av. J.-C. » → « 44 »). */

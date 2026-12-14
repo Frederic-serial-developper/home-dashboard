@@ -12,7 +12,7 @@
 import * as L from './lib.js';
 import { icon, installIcons } from './icons.js';
 import { closeAdmin, installAdmin, isAdminOpen, openAdmin, refreshAdmin } from './admin.js';
-import { applyTheme, renderSky } from './theme.js';
+import { applyTheme, clockHtml, dateHtml, ephemerisHtml, renderThemes } from './theme.js';
 
 const WEATHER_POLL_MS = 60_000;      // le serveur garde la météo 10 min en cache
 const EPHEMERIS_POLL_MS = 10 * 60_000; // les faits ne changent qu'avec la date (cache serveur)
@@ -352,10 +352,14 @@ function renderLayout() {
 function renderClock() {
   const now = new Date();
   const { hm, ss } = L.clockParts(now, tz());
-  const seconds = state.config?.show_seconds !== false ? `<span class="clock__s">${ss}</span>` : '';
-  for (const el of $$('.js-clock')) setHtml(el, `<span class="clock__hm">${hm}</span>${seconds}`);
+  const showSeconds = state.config?.show_seconds !== false;
+  const seconds = showSeconds ? `<span class="clock__s">${ss}</span>` : '';
+  // Thème « Palettes » : chiffres sur volets ; sinon l'horloge ordinaire.
+  const clock = clockHtml(hm, ss, showSeconds) || `<span class="clock__hm">${hm}</span>${seconds}`;
+  for (const el of $$('.js-clock')) setHtml(el, clock);
   const date = L.formatLongDate(now, tz());
-  for (const el of $$('.js-date')) setHtml(el, esc(date));
+  const dateMarkup = dateHtml(date) || esc(date);
+  for (const el of $$('.js-date')) setHtml(el, dateMarkup);
 }
 
 function weatherPlaceholder() {
@@ -432,15 +436,15 @@ function renderEphemeris() {
   }
   const event = events[index];
   // Le contenu n'est remplacé qu'au changement de fait : l'animation d'apparition rejoue alors.
-  setHtml(el, `<span class="ephem__item">
+  setHtml(el, ephemerisHtml(event) || `<span class="ephem__item">
     <span class="ephem__year">${esc(event.year_label)}</span>
     <span class="ephem__text">${esc(event.text)}</span>
   </span>`);
 }
 
-/** Thème « Ciel » : couleurs du moment, course du soleil, année de l'éphéméride (sans effet en Classique). */
+/** Décor du thème actif : ciel du moment, météo derrière la vitre, anneaux… (sans effet en Classique). */
 function renderTheme() {
-  renderSky({ now: new Date(), timeZone: tz(), weather: state.weather, yearLabel: state.yearLabel });
+  renderThemes({ now: new Date(), timeZone: tz(), weather: state.weather, yearLabel: state.yearLabel });
 }
 
 function renderHint() {

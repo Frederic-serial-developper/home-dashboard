@@ -90,7 +90,8 @@ Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisa
   « Voir ». Chaque changement s'applique
   tout de suite et est **enregistré dans `config.toml`** (commentaires conservés). En mode démo,
   les changements restent en mémoire.
-- **Thème** : Classique ou Ciel, avec un aperçu de chacun (voir [Thèmes](#thèmes)).
+- **Thème** : les sept thèmes en carrousel, avec un aperçu de chacun ; glisser le doigt vers la gauche
+  ou la droite pour les parcourir (voir [Thèmes](#thèmes)).
 - **État** : état de chaque source (météo, éphéméride, départs, info trafic) avec la dernière erreur,
   version, durée de fonctionnement, clé PRIM présente ou non, adresse.
 - **Téléphones** : associer un téléphone par QR code, voir les téléphones associés, en retirer
@@ -127,8 +128,8 @@ La page du téléphone (`http://raspberry.local:8080/telephone`) a quatre onglet
 
 | Onglet | Contenu |
 |--------|---------|
-| **Télécommande** | Ce qu'affiche l'écran (« Écran d'accueil · trains à partir de 17:00 », « Aperçu Soir »…) et la météo ; **Voir les trains** (30 s, ou retour à l'affichage normal), **Direction**, **Assombrir / Rallumer**, **Rafraîchir**, **Recharger** l'écran ; thème de l'écran ; plage du bouton « Voir » |
-| **Réglages** | Le thème de l'écran (Classique ou Ciel), puis les mêmes réglages que sur l'écran |
+| **Télécommande** | Ce qu'affiche l'écran (« Écran d'accueil · trains à partir de 17:00 », « Aperçu Soir »…) et la météo ; **Voir les trains** (30 s, ou retour à l'affichage normal), **Direction**, **Assombrir / Rallumer**, **Rafraîchir**, **Recharger** l'écran ; thème de l'écran (carrousel de vignettes) ; plage du bouton « Voir » |
+| **Réglages** | Le thème de l'écran (carrousel de vignettes), puis les mêmes réglages que sur l'écran |
 | **État** | Les mêmes informations que sur l'écran |
 | **Maintenance** | Rafraîchir les données, recharger l'écran, redémarrer le service, mettre à jour depuis git. « Fermer l'affichage » reste réservé à l'écran |
 
@@ -145,16 +146,27 @@ simple sur le réseau local : n'exposez pas le Pi sur Internet (pour un accès h
 passez par un VPN comme Tailscale).
 
 ### Thèmes
-Deux thèmes, au choix dans l'admin (onglet **Thème**), depuis un téléphone associé ou par
-`theme` dans la section `[general]` de `config.toml` :
+Sept thèmes, au choix dans l'admin (onglet **Thème**), depuis un téléphone associé (Télécommande ou
+Réglages) ou par `theme` dans la section `[general]` de `config.toml`. Dans l'admin, les thèmes défilent
+en carrousel, une vignette par thème : on les parcourt en **glissant le doigt vers la gauche ou la
+droite** (ou avec les flèches et les points au-dessus), et un toucher sur une carte choisit le thème.
 
 | Thème | Apparence |
 |-------|-----------|
 | **Classique** (par défaut) | Fond sombre, léger halo aux couleurs de la météo |
 | **Ciel** | Le fond prend les couleurs du ciel du moment, d'après les heures de lever et de coucher du soleil : aube, journée, lumière dorée, heure bleue, nuit (fondu lent d'un moment à l'autre). Les nuits dégagées, des étoiles scintillent doucement ; par temps couvert, les couleurs se voilent de gris. Sur l'écran d'accueil, un arc montre la course du soleil du lever au coucher, et la nuit celle de la lune (avec sa vraie phase) ; l'année du fait de l'éphéméride s'affiche en très grand, en filigrane. Pendant les trajets, les couleurs sont atténuées pour que les départs restent bien lisibles |
 
-Le changement de thème s'applique tout de suite, sans recharger l'écran. Les éléments du thème
-Ciel sont purement décoratifs : ils ne captent aucun toucher.
+| **Aurore** (`aurore`) | Voiles d'aurore boréale (vert, bleu, violet) qui ondulent lentement sous un ciel étoilé, au-dessus d'une ligne de montagnes. Par temps couvert, l'aurore pâlit et les étoiles s'effacent |
+| **Fenêtre** (`fenetre`) | La ville floue derrière une vitre, avec **la météo réelle** : pluie qui tombe et gouttes qui glissent sur le verre, flocons de neige, brouillard qui dérive, éclairs les jours d'orage ; plus clair le jour. Heure en gras, bien lisible |
+| **Palettes** (`palettes`) | Tableau de gare : l'heure sur de grands volets qui basculent quand un chiffre change (les secondes en jaune), la date sur de petits volets, et le fait de l'éphéméride qui s'affiche lettre par lettre en cascade |
+| **Orbite** (`orbite`) | L'heure au centre d'un système planétaire : l'anneau de 24 h est doré du **vrai lever au vrai coucher du soleil**, avec le soleil placé à l'heure actuelle ; une planète fait le tour en une heure, un point vert en une minute ; étoiles qui tournent lentement. La date et l'éphéméride passent à droite |
+| **Néon** (`neon`) | Soleil couchant rayé, sol quadrillé qui défile vers soi, heure en tube néon rose qui s'allume en grésillant ; date en néon bleu |
+
+Le changement de thème s'applique tout de suite, sans recharger l'écran. Dans `config.toml`, les
+accents sont acceptés (`"néon"`, `"fenêtre"`). Pendant les trajets, le décor des thèmes animés est
+atténué et les cartes de départs plus opaques, pour que les trains restent bien lisibles. Les décors
+sont purement décoratifs : ils ne captent aucun toucher. Seul le thème choisi est animé, et seulement
+en position et en transparence (fluide sur le Pi).
 
 ### Mode nuit
 De 23:00 à 06:30 (réglable), l'écran descend à environ 30 % de luminosité avec une teinte plus chaude.
@@ -266,7 +278,7 @@ nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
 
 | Section | Rôle |
 |---------|------|
-| `[general]` | Port, fuseau horaire, affichage des secondes, thème (`theme = "classique"` ou `"ciel"`, modifiable dans l'admin), masquage du pointeur. `host = "0.0.0.0"` permet d'ouvrir l'écran depuis un autre appareil du réseau (nécessaire pour [piloter depuis un téléphone](#piloter-depuis-un-téléphone)) |
+| `[general]` | Port, fuseau horaire, affichage des secondes, thème (`theme = "classique"`, `"ciel"`, `"aurore"`, `"fenetre"`, `"palettes"`, `"orbite"` ou `"neon"`, modifiable dans l'admin), masquage du pointeur. `host = "0.0.0.0"` permet d'ouvrir l'écran depuis un autre appareil du réseau (nécessaire pour [piloter depuis un téléphone](#piloter-depuis-un-téléphone)) |
 | `[prim]` | Clé API |
 | `[weather]` | Nom affiché et coordonnées du lieu |
 | `[night_mode]` | Plage du mode nuit |
@@ -501,7 +513,7 @@ quai/            serveur Python (bibliothèque standard uniquement)
   phones.py        téléphones associés : codes d'association, clés, liste
   remote.py        télécommande : commandes du téléphone vers l'écran
 web/             interface (HTML, CSS, JavaScript sans framework ni compilation)
-  js/theme.js      thème « Ciel » : couleurs du moment, étoiles, course du soleil et de la lune
+  js/theme.js      thèmes : Ciel (couleurs du moment, soleil et lune), Aurore, Fenêtre, Palettes, Orbite, Néon
   telephone.html   page du téléphone (js/phone.js) ; js/qr.js génère les QR codes
 tests/           tests Python et réponses d'API enregistrées (fixtures/)
 tests_js/        tests des fonctions pures de web/js/lib.js et du générateur de QR codes

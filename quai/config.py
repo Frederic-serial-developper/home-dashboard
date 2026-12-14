@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import time
 from pathlib import Path
@@ -26,9 +27,27 @@ ENV_API_KEY = "QUAI_PRIM_API_KEY"
 #: Abréviations de jours acceptées dans ``days``, dans l'ordre de ``date.weekday()``.
 DAY_NAMES: Tuple[str, ...] = ("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
 
-#: Thèmes de l'écran : « classique » (fond sombre et halo selon la météo) ou « ciel »
-#: (fond aux couleurs du ciel du moment, étoiles, course du soleil, année de l'éphéméride).
-THEMES: Tuple[str, ...] = ("classique", "ciel")
+#: Thèmes de l'écran, avec leur nom affiché (voir ``web/js/theme.js``) :
+#: « classique » (fond sombre et halo selon la météo), « ciel » (couleurs du ciel du moment),
+#: « aurore » (aurore boréale), « fenetre » (la météo réelle derrière une vitre), « palettes »
+#: (tableau de gare à volets), « orbite » (l'heure en système planétaire) et « neon » (rétro néon).
+THEME_NAMES: Dict[str, str] = {
+    "classique": "Classique",
+    "ciel": "Ciel",
+    "aurore": "Aurore",
+    "fenetre": "Fenêtre",
+    "palettes": "Palettes",
+    "orbite": "Orbite",
+    "neon": "Néon",
+}
+THEMES: Tuple[str, ...] = tuple(THEME_NAMES)
+
+
+def normalize_theme(value: str) -> str:
+    """Identifiant d'un thème écrit librement : « Néon » → « neon », « fenêtre » → « fenetre »
+    (casse, espaces autour et accents ignorés). Le résultat reste à comparer à :data:`THEMES`."""
+    text = unicodedata.normalize("NFD", value.strip().lower())
+    return "".join(c for c in text if not unicodedata.combining(c))
 
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
@@ -255,7 +274,7 @@ def _parse_general(t: "_Table") -> GeneralConfig:
     hosts = t.get("allowed_hosts", [])
     if not isinstance(hosts, list) or not all(isinstance(h, str) and h.strip() for h in hosts):
         raise ConfigError(f"{t.where('allowed_hosts')} : liste de noms attendue, ex. [\"ecran.maison\"]")
-    theme = t.string("theme", default.theme).strip().lower()
+    theme = normalize_theme(t.string("theme", default.theme))
     if theme not in THEMES:
         raise ConfigError(f"{t.where('theme')} : thème inconnu « {theme} » (choix : {', '.join(THEMES)})")
     return GeneralConfig(

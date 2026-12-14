@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
-from .config import THEMES, Config, ConfigError, parse_clock, parse_config, tomllib
+from .config import THEME_NAMES, THEMES, Config, normalize_theme, ConfigError, parse_clock, parse_config, tomllib
 from .updater import Updater
 
 #: Réglage → (section TOML, clé TOML, type attendu).
@@ -85,7 +85,7 @@ def apply_settings(config: Config, changes: Mapping[str, Any]) -> Tuple[Config, 
         elif key == "general.show_seconds":
             general = dataclasses.replace(general, show_seconds=value)
         elif key == "general.theme":
-            value = value.strip().lower()
+            value = normalize_theme(value)
             if value not in THEMES:
                 raise SettingsError(f"Thème inconnu « {value} »")
             general = dataclasses.replace(general, theme=value)
@@ -118,7 +118,7 @@ def describe_changes(values: Mapping[str, Any]) -> str:
         if key == "general.show_seconds":
             return "Secondes affichées" if value else "Secondes masquées"
         if key == "general.theme":
-            return f"Thème : {str(value).capitalize()}"
+            return f"Thème : {THEME_NAMES.get(str(value), str(value).capitalize())}"
         if key == "traffic.only_delays":
             return "Info trafic : retards et suppressions" if value else "Info trafic : tous les messages"
         if key == "preview.slot":

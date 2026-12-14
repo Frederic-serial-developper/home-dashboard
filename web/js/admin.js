@@ -5,7 +5,8 @@
  * - **écran** (mode `screen`) : sur le Pi, par un appui long sur l'heure (ou à l'adresse /admin).
  *   Se referme seule après 3 minutes sans toucher l'écran. L'onglet « Téléphones » associe
  *   un téléphone par QR code et liste les téléphones associés.
- *   L'onglet « Thème » choisit l'apparence de l'écran (Classique ou Ciel).
+ *   L'onglet « Thème » choisit l'apparence de l'écran dans un carrousel de vignettes qu'on fait
+ *   défiler d'un glissement du doigt (ou avec les flèches et les points).
  * - **téléphone** (mode `phone`) : page /telephone, avec une télécommande de l'écran.
  *
  * Chaque changement est appliqué tout de suite et enregistré dans config.toml
@@ -83,6 +84,8 @@ const admin = {
   pairingTimer: 0,
   /** Commande de télécommande en cours d'envoi. */
   sending: '',
+  /** Défilement du carrousel des thèmes, gardé d'un rendu à l'autre (null : sur le thème choisi). */
+  themeScroll: null,
 };
 
 /**
@@ -114,6 +117,7 @@ export function openAdmin() {
   admin.open = true;
   admin.tab = isPhone() ? 'remote' : 'settings';
   admin.confirm.until = 0;
+  admin.themeScroll = null;
   admin.update = { busy: '', result: null, error: '', details: '' };
   admin.el.hidden = false;
   admin.el.setAttribute('aria-hidden', 'false');
@@ -375,12 +379,15 @@ function onClick(event) {
     case 'tab':
       admin.tab = value;
       admin.confirm.until = 0;
+      admin.themeScroll = null;
       render();
       if (value !== 'settings') load();
       if (isPhone()) window.scrollTo(0, 0);
       break;
     case 'toggle': change(key, !values[key]); break;
     case 'choice': change(key, value); break;
+    case 'themes-step': scrollThemes(target, Number(value)); break;
+    case 'themes-go': scrollThemes(target, 0, Number(value)); break;
     case 'time': {
       const [part, delta] = step.split(':');
       change(key, L.shiftTime(values[key], part, Number(delta)));
@@ -457,6 +464,7 @@ function render() {
     root.__html = html;
     const body = root.querySelector('.adm-body');
     if (body) body.scrollTop = scroll;
+    setupCarousel(root);
   }
 }
 
@@ -495,29 +503,164 @@ function choiceHtml(key, label, hint, options, values) {
     </div>`;
 }
 
-/** Thèmes proposés : identifiant, nom, description. */
+/** Thèmes proposés : identifiant, nom, description (noms identiques à THEME_NAMES de quai/config.py). */
 const THEME_CHOICES = [
   ['classique', 'Classique', 'Fond sombre, halo aux couleurs de la météo'],
   ['ciel', 'Ciel', 'Couleurs du ciel du moment, étoiles la nuit, course du soleil, année de l\'éphéméride'],
+  ['aurore', 'Aurore', 'Aurore boréale qui ondule sous les étoiles ; elle pâlit par temps couvert'],
+  ['fenetre', 'Fenêtre', 'La ville derrière une vitre, avec la météo réelle : pluie, neige, brouillard, orage'],
+  ['palettes', 'Palettes', 'Tableau de gare : l\'heure, la date et l\'éphéméride sur des volets qui basculent'],
+  ['orbite', 'Orbite', 'L\'heure en orbite : le soleil sur l\'anneau du jour, du vrai lever au vrai coucher'],
+  ['neon', 'Néon', 'Soleil couchant rétro, sol quadrillé qui défile, heure en tube néon'],
 ];
 
-/** Choix compact du thème (télécommande du téléphone). */
-function themeHtml(values) {
-  return choiceHtml('general.theme', 'Thème de l\'écran', '', THEME_CHOICES.map(([id, name]) => [id, name]), values);
+const CHEVRON = {
+  prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+};
+
+/** Vignette d'un thème, dessinée en CSS (voir .adm-theme__preview--…). */
+function themePreviewHtml(id) {
+  const time = id === 'palettes'
+    ? '<b class="adm-theme__flaps"><span>1</span><span>6</span><em>:</em><span>3</span><span>1</span></b>'
+    : '<b>16:31</b>';
+  return `<i class="adm-theme__arc"></i><i class="adm-theme__sun"></i>`
+    + `<i class="adm-theme__fx adm-theme__fx--1"></i><i class="adm-theme__fx adm-theme__fx--2"></i>${time}`;
 }
 
-/** Cartes des thèmes, avec un aperçu dessiné : toute la carte est la cible tactile. */
-function themeCardsHtml(values) {
+/**
+ * Carrousel des thèmes : une carte par thème avec sa vignette (toute la carte est la cible tactile).
+ * On le parcourt en glissant le doigt vers la gauche ou la droite, ou avec les flèches et les points.
+ */
+function themeCardsHtml(values, title) {
   const current = values['general.theme'] || 'classique';
-  return `<div class="adm-themes">${THEME_CHOICES.map(([id, name, hint]) => `
+  const cards = THEME_CHOICES.map(([id, name, hint]) => `
     <button class="adm-theme tap${current === id ? ' is-active' : ''}" data-adm="choice" data-key="general.theme"
       data-value="${id}" aria-pressed="${current === id}"${readOnly() ? ' disabled' : ''}>
-      <span class="adm-theme__preview adm-theme__preview--${id}" aria-hidden="true">
-        <i class="adm-theme__arc"></i><i class="adm-theme__sun"></i><b>16:31</b>
-      </span>
+      <span class="adm-theme__preview adm-theme__preview--${id}" aria-hidden="true">${themePreviewHtml(id)}</span>
       <span class="adm-theme__text"><b>${esc(name)}</b><small>${esc(hint)}</small></span>
       <span class="adm-theme__check" aria-hidden="true"></span>
-    </button>`).join('')}</div>`;
+    </button>`).join('');
+  const dots = THEME_CHOICES.map(([id, name], i) => `<button class="adm-dot tap${current === id ? ' is-current' : ''}"
+    data-adm="themes-go" data-value="${i}" aria-label="Voir le thème ${esc(name)}"><i></i></button>`).join('');
+  return `
+    <div class="adm-carousel">
+      <div class="adm-carousel__head">
+        <h3>${esc(title)}</h3>
+        <div class="adm-carousel__nav">
+          <button class="adm-step adm-arrow tap" data-adm="themes-step" data-value="-1" aria-label="Thèmes précédents">${CHEVRON.prev}</button>
+          <span class="adm-dots">${dots}</span>
+          <button class="adm-step adm-arrow tap" data-adm="themes-step" data-value="1" aria-label="Thèmes suivants">${CHEVRON.next}</button>
+        </div>
+      </div>
+      <div class="adm-themes js-themes">${cards}</div>
+    </div>`;
+}
+
+// ───────────────────────────── Carrousel des thèmes ─────────────────────────────
+
+/** Écart entre deux cartes (largeur d'une carte et de l'espace qui la suit), en pixels. */
+function carouselStep(el) {
+  const cards = el.children;
+  return cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : el.clientWidth;
+}
+
+/** Après un rendu : position conservée (ou carte du thème choisi), points et flèches à jour, glisser. */
+function setupCarousel(root) {
+  const el = root.querySelector('.js-themes');
+  if (!el) return;
+  if (admin.themeScroll === null) {
+    const index = [...el.children].findIndex((card) => card.classList.contains('is-active'));
+    el.scrollLeft = Math.max(0, index) * carouselStep(el);
+  } else {
+    el.scrollLeft = admin.themeScroll;
+  }
+  admin.themeScroll = el.scrollLeft;
+  syncCarousel(el);
+  el.addEventListener('scroll', () => {
+    admin.themeScroll = el.scrollLeft;
+    syncCarousel(el);
+  }, { passive: true });
+  installDrag(el);
+}
+
+/** Points des cartes visibles mis en avant ; flèches inactives aux extrémités. */
+function syncCarousel(el) {
+  const box = el.closest('.adm-carousel');
+  const left = el.scrollLeft;
+  const width = el.clientWidth;
+  const dots = box.querySelectorAll('.adm-dot');
+  [...el.children].forEach((card, i) => {
+    const start = card.offsetLeft - left;
+    const visible = start > -card.offsetWidth / 2 && start + card.offsetWidth / 2 < width;
+    dots[i]?.classList.toggle('is-visible', visible);
+  });
+  const [prev, next] = box.querySelectorAll('.adm-arrow');
+  prev.disabled = left <= 1;
+  next.disabled = left >= el.scrollWidth - width - 1;
+}
+
+/** Flèches : d'une page (les cartes visibles) ; point : jusqu'à la carte de ce thème. */
+function scrollThemes(target, delta, index) {
+  const el = target.closest('.adm-carousel')?.querySelector('.js-themes');
+  if (!el) return;
+  const step = carouselStep(el);
+  const page = Math.max(1, Math.floor((el.clientWidth + 1) / step));
+  const at = Math.round(el.scrollLeft / step);
+  const to = index === undefined ? at + delta * page : index;
+  const max = el.scrollWidth - el.clientWidth;
+  el.scrollTo({ left: Math.max(0, Math.min(max, to * step)), behavior: 'smooth' });
+}
+
+/**
+ * Glisser à la souris (ou avec un écran tactile vu comme une souris) : le doigt sur l'écran tactile
+ * fait défiler nativement. Un glissement ne choisit pas le thème sous le doigt.
+ */
+function installDrag(el) {
+  let drag = null;
+  el.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch' || event.button !== 0) return;
+    drag = { x: event.clientX, left: el.scrollLeft, moved: false, id: event.pointerId };
+  });
+  el.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const dx = event.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < 8) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      el.classList.add('is-dragging');
+      try { el.setPointerCapture(drag.id); } catch { /* pointeur déjà relâché */ }
+    }
+    el.scrollLeft = drag.left - dx;
+  });
+  const end = (event) => {
+    if (!drag) return;
+    const { moved, x, left } = drag;
+    drag = null;
+    if (!moved) return;
+    el.classList.remove('is-dragging');
+    el.__dragged = true;
+    setTimeout(() => { el.__dragged = false; }, 400);
+    const step = carouselStep(el);
+    const dx = event.clientX - x;
+    const from = Math.round(left / step);
+    let to = Math.round(el.scrollLeft / step);
+    // Un petit geste suffit pour passer à la carte suivante.
+    if (to === from && Math.abs(dx) > step * 0.12) to = from + (dx < 0 ? 1 : -1);
+    const max = el.scrollWidth - el.clientWidth;
+    el.scrollTo({ left: Math.max(0, Math.min(max, to * step)), behavior: 'smooth' });
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', () => {
+    drag = null;
+    el.classList.remove('is-dragging');
+  });
+  el.addEventListener('click', (event) => {
+    if (!el.__dragged) return;
+    el.__dragged = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
 }
 
 /** Onglet Thème de l'écran du Pi. */
@@ -527,8 +670,7 @@ function themeTabHtml() {
     : admin.saving ? 'Enregistrement…' : (Object.keys(admin.pending).length ? 'Modifié' : '');
   return `
     <section class="adm-group">
-      <h3>Thème de l'écran</h3>
-      ${themeCardsHtml(v)}
+      ${themeCardsHtml(v, 'Thème de l\'écran')}
     </section>
     <p class="adm-foot">${esc(status) || 'Le thème change tout de suite, sur l\'écran et pour tous les téléphones.'}</p>`;
 }
@@ -594,7 +736,9 @@ function remoteHtml() {
       </div>
     </section>
     <section class="adm-group">
-      ${themeHtml(values)}
+      ${themeCardsHtml(values, 'Thème de l\'écran')}
+    </section>
+    <section class="adm-group">
       ${choiceHtml('preview.slot', 'Plage du bouton « Voir »', '', [['', 'Prochaine'], ...slots.map((s) => [s, s])], values)}
     </section>`;
 }
@@ -674,7 +818,7 @@ function settingsHtml() {
   const status = readOnly() ? READ_ONLY_TEXT
     : admin.saving ? 'Enregistrement…' : (Object.keys(admin.pending).length ? 'Modifié' : '');
   // Sur le téléphone (page qui défile), le thème est en tête des réglages ; l'écran a son onglet.
-  const theme = isPhone() ? `<section class="adm-group"><h3>Thème</h3>${themeCardsHtml(v)}</section>` : '';
+  const theme = isPhone() ? `<section class="adm-group">${themeCardsHtml(v, 'Thème')}</section>` : '';
   return `
     <div class="adm-grid">
       ${theme}

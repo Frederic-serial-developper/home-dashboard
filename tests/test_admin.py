@@ -102,7 +102,10 @@ class ApplySettingsTest(unittest.TestCase):
         # Le reste des réglages généraux est intact.
         self.assertEqual(config.general.show_seconds, base.general.show_seconds)
         self.assertEqual(config.general.port, base.general.port)
-        for bad in ("néon", "", 1, True):
+        for theme, expected in (("aurore", "aurore"), ("Fenêtre", "fenetre"), ("palettes", "palettes"),
+                                ("orbite", "orbite"), ("néon", "neon")):
+            self.assertEqual(apply_settings(base, {"general.theme": theme})[1], {"general.theme": expected})
+        for bad in ("plage", "", 1, True):
             with self.assertRaises(SettingsError):
                 apply_settings(base, {"general.theme": bad})
 
@@ -231,6 +234,8 @@ class DescribeChangesTest(unittest.TestCase):
         self.assertEqual(describe_changes({"schedule.weekdays_only": True}), "Trains en semaine seulement")
         self.assertEqual(describe_changes({"general.theme": "ciel"}), "Thème : Ciel")
         self.assertEqual(describe_changes({"general.theme": "classique"}), "Thème : Classique")
+        self.assertEqual(describe_changes({"general.theme": "fenetre"}), "Thème : Fenêtre")
+        self.assertEqual(describe_changes({"general.theme": "neon"}), "Thème : Néon")
         self.assertEqual(describe_changes({"ephemeris.enabled": True, "traffic.only_delays": False}),
                          "2 réglages modifiés")
 
@@ -270,9 +275,13 @@ class AdminRoutesTest(unittest.TestCase):
         self.assertEqual(data["values"]["general.theme"], "ciel")
         _, _, body = app.handle("GET", "/api/config")
         self.assertEqual(json.loads(body)["theme"], "ciel")
-        status, data = post(app, "/api/admin/settings", {"changes": {"general.theme": "néon"}})
+        status, data = post(app, "/api/admin/settings", {"changes": {"general.theme": "plage"}})
         self.assertEqual(status, 400)
         self.assertEqual(app.config.general.theme, "ciel")
+        status, data = post(app, "/api/admin/settings", {"changes": {"general.theme": "neon"}})
+        self.assertEqual(status, 200)
+        _, _, body = app.handle("GET", "/api/config")
+        self.assertEqual(json.loads(body)["theme"], "neon")
 
     def test_update_weekdays_only_switches_display(self):
         # Samedi matin : trains affichés, puis heure seule une fois l'option cochée.

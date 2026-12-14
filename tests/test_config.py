@@ -77,8 +77,13 @@ class ValidConfigTest(unittest.TestCase):
         self.assertEqual(parse_config({}, environ={}).general.theme, "classique")
         self.assertEqual(make_config(general={"theme": "ciel"}).general.theme, "ciel")
         self.assertEqual(make_config(general={"theme": " Ciel "}).general.theme, "ciel")
+        # Les cinq thèmes animés, et les accents acceptés (« néon », « fenêtre »).
+        for theme in ("aurore", "fenetre", "palettes", "orbite", "neon"):
+            self.assertEqual(make_config(general={"theme": theme}).general.theme, theme)
+        self.assertEqual(make_config(general={"theme": "Néon"}).general.theme, "neon")
+        self.assertEqual(make_config(general={"theme": "fenêtre"}).general.theme, "fenetre")
         with self.assertRaises(ConfigError) as ctx:
-            make_config(general={"theme": "néon"})
+            make_config(general={"theme": "plage"})
         self.assertIn("general.theme", str(ctx.exception))
         self.assertIn("classique, ciel", str(ctx.exception))
 
