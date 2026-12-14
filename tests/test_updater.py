@@ -68,6 +68,31 @@ class UpdaterTest(unittest.TestCase):
     def head(self):
         return git(self.pi, "rev-parse", "HEAD")
 
+    def test_current_is_read_once(self):
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.run(cmd, **kwargs)
+
+        updater = Updater(self.pi, self.pi / ".cache" / "update.json", run=run, python=sys.executable)
+        expected = git(self.pi, "rev-parse", "--short", "HEAD")
+        self.assertEqual(updater.current(), expected)
+        self.assertEqual(updater.current(), expected)
+        self.assertEqual(len(calls), 1, "git n'est lancé qu'une fois (l'admin interroge toutes les 3 s)")
+
+    def test_current_follows_install(self):
+        before = self.updater.current()
+        self.commit("README", "doc\n", "nouveauté", push=True)
+        self.updater.check()
+        self.updater.install()
+        self.assertNotEqual(self.updater.current(), before)
+        self.assertEqual(self.updater.current(), git(self.pi, "rev-parse", "--short", "HEAD"))
+
+    def test_current_outside_git(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(Updater(Path(tmp), Path(tmp) / "u.json").current())
+
     def test_up_to_date(self):
         result = self.updater.check()
         self.assertEqual(result["available"], 0)

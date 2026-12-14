@@ -69,15 +69,20 @@ class Updater:
         self._python = python
         self._lock = threading.Lock()
         self._target: Optional[str] = None  # commit vu par la dernière recherche
+        #: Commit en place, lu une fois : l'admin le demande toutes les quelques secondes,
+        #: et il ne change qu'avec une mise à jour (suivie d'un redémarrage).
+        self._current: Optional[str] = None
 
     # ───────────── Lecture ─────────────
 
     def current(self) -> Optional[str]:
-        """Commit court en place, ou ``None`` hors dépôt git."""
-        try:
-            return self._git("rev-parse", "--short", "HEAD", quiet=True)
-        except UpdateError:
-            return None
+        """Commit court en place, ou ``None`` hors dépôt git (``git`` n'est lancé qu'une fois)."""
+        if self._current is None:
+            try:
+                self._current = self._git("rev-parse", "--short", "HEAD", quiet=True)
+            except UpdateError:
+                return None
+        return self._current
 
     def deploy_pending(self) -> bool:
         """Une mise à jour installée depuis l'admin attend ``./deploy/update.sh``."""
@@ -123,6 +128,7 @@ class Updater:
             self._preflight()
             previous = self._git("rev-parse", "HEAD")
             deploy = self._deploy_files(previous, target)
+            self._current = None  # le commit en place va changer
             self._git("merge", "--ff-only", "--quiet", target,
                       error="Avance rapide impossible : mise à jour à faire en SSH")
             log.info("Mise à jour : %s → %s (retour arrière : git reset --hard %s)",
