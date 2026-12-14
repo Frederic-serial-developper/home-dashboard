@@ -837,7 +837,8 @@ body.admin-open .admin { opacity: 1; transform: none; }
   padding: 0.9rem 1.25rem 1.25rem;
 }
 .adm-body::-webkit-scrollbar { display: none; }
-.adm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+/* minmax(0, 1fr) : un texte long (titre de commit…) ne peut pas élargir une colonne au-delà de l'écran. */
+.adm-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 /* Onglets État et Maintenance : les colonnes occupent toute la hauteur, rien ne déborde. */
 .adm-grid--fill { height: 100%; align-items: stretch; }
 .adm-grid--fill > .adm-group { display: flex; flex-direction: column; min-height: 0; }
@@ -934,7 +935,7 @@ body.admin-open .admin { opacity: 1; transform: none; }
 .adm-seg.is-active { background: rgba(61, 220, 151, 0.14); border-color: var(--ok); color: var(--text); }
 
 /* Choix du thème : une carte par thème, avec un aperçu dessiné */
-.adm-themes { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.adm-themes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
 .adm-theme {
   position: relative;
   display: flex;
@@ -1098,7 +1099,16 @@ body.admin-open .admin { opacity: 1; transform: none; }
   font-size: 0.8125rem;
 }
 .adm-upd__list li:last-child { border-bottom: 0; }
+.adm-upd__list li { min-width: 0; }
 .adm-upd__list b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Téléphone : titre de commit sur deux lignes au plus, coupé proprement. */
+.is-phone .adm-upd__list b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .adm-upd__list small { color: var(--text-3); font-size: 0.6875rem; }
 .adm-upd__more { color: var(--text-2); }
 .adm-upd__bar { display: flex; gap: 0.5rem; flex: none; }
@@ -1272,7 +1282,7 @@ body.phone { height: auto; min-height: 100dvh; overflow: auto; }
 .adm-sub--warn i { background: var(--warn); }
 .adm-sub--bad i { background: var(--bad); }
 .is-phone .adm-body { padding: 0.9rem 1rem 1.5rem; }
-.is-phone .adm-grid { grid-template-columns: 1fr; gap: 0.6rem; }
+.is-phone .adm-grid { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
 .is-phone .adm-grid--fill { height: auto; }
 .is-phone .adm-group { margin-bottom: 0.6rem; }
 .is-phone .adm-row { min-height: 3.6rem; }
