@@ -5,8 +5,9 @@
 //
 //  Lance deux serveurs de démo (disposition « Trajet » et « Ambiance »),
 //  un navigateur Chromium sans fenêtre, puis enregistre, en 800×480 et
-//  1280×720 : les deux dispositions, le détail météo, celui d'une ligne, l'éphéméride
-//  et les trois onglets de l'admin.
+//  1280×720 : les deux dispositions, le détail météo, celui d'une ligne, l'éphéméride,
+//  les quatre onglets de l'admin, le QR code d'association et le message affiché quand
+//  un téléphone agit ; puis, en 390×844, les écrans de la page du téléphone.
 //  Nécessite Python 3.11+ et un navigateur basé sur Chromium.
 // ─────────────────────────────────────────────────────────────
 import { spawn, spawnSync } from 'node:child_process';
@@ -70,6 +71,20 @@ async function openTab() {
   return { send, close: () => ws.close() };
 }
 
+/** POST JSON vers un serveur de démo, avec la clé d'un téléphone si elle est donnée. */
+async function post(port, path, body, token) {
+  const headers = { 'Content-Type': 'application/json', ...(token ? { 'X-Quai-Phone': token } : {}) };
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  return response.json();
+}
+
+/** Associe un faux téléphone (en démo, rien n'est enregistré sur le disque) ; renvoie sa clé. */
+async function pairPhone(port, name) {
+  const { url } = await post(port, '/api/admin/pair/start', {});
+  const { token } = await post(port, '/api/phone/pair', { code: url.split('code=')[1], name });
+  return token;
+}
+
 async function main() {
   if (!browserPath) throw new Error('Aucun navigateur Chromium trouvé : précisez-le avec --browser CHEMIN');
   mkdirSync(outDir, { recursive: true });
@@ -85,34 +100,74 @@ async function main() {
 
   const tab = await openTab();
   await tab.send('Page.enable');
+  const ambient = SERVERS.ambient.port;
+  const phone = await pairPhone(ambient, 'Téléphone de Fred');
+  await pairPhone(ambient, 'Tablette cuisine');
+  const commutePhone = await pairPhone(SERVERS.commute.port, 'Téléphone de Fred');
+  // [nom, port, adresse, onglet de l'admin, bouton à toucher ensuite, action avant la capture]
   const shots = [
     ['trajet', SERVERS.commute.port, ''],
-    ['ambiance', SERVERS.ambient.port, ''],
+    ['ambiance', ambient, ''],
     ['detail-meteo', SERVERS.commute.port, '?sheet=weather'],
     ['detail-ligne', SERVERS.commute.port, '?sheet=line1'],
-    ['detail-ephemeride', SERVERS.ambient.port, '?sheet=ephemeris'],
-    ['admin-reglages', SERVERS.ambient.port, 'admin'],
-    ['admin-etat', SERVERS.ambient.port, 'admin', 'status'],
-    ['admin-maintenance', SERVERS.ambient.port, 'admin', 'maintenance'],
+    ['detail-ephemeride', ambient, '?sheet=ephemeris'],
+    ['admin-reglages', ambient, 'admin'],
+    ['admin-etat', ambient, 'admin', 'status'],
+    ['admin-telephones', ambient, 'admin', 'phones'],
+    ['admin-association', ambient, 'admin', 'phones', 'pair-start'],
+    ['admin-maintenance', ambient, 'admin', 'maintenance'],
+    ['trajet-telephone', SERVERS.commute.port, '', null, null,
+      () => post(SERVERS.commute.port, '/api/admin/remote', { action: 'refresh' }, commutePhone)],
   ];
-  // Onglet de l'admin : toucher simulé sur son bouton.
-  const showAdminTab = (id) => tab.send('Runtime.evaluate', {
-    expression: `document.querySelector('[data-adm="tab"][data-value="${id}"]')?.click()`,
-  });
+  const click = (selector) => tab.send('Runtime.evaluate', { expression: `document.querySelector('${selector}')?.click()` });
+  const capture = async (name, w, h) => {
+    const { result } = await tab.send('Page.captureScreenshot', { format: 'png' });
+    const file = join(outDir, `${name}-${w}x${h}.png`);
+    writeFileSync(file, Buffer.from(result.data, 'base64'));
+    console.log('✓', file);
+  };
   for (const [w, h] of [[800, 480], [1280, 720]]) {
     await tab.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false });
-    for (const [name, port, query, adminTab] of shots) {
+    for (const [name, port, query, adminTab, button, action] of shots) {
       await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}/${query}` });
       await sleep(2500); // données chargées + fin des animations
       if (adminTab) {
-        await showAdminTab(adminTab);
+        // Onglet de l'admin : toucher simulé sur son bouton.
+        await click(`[data-adm="tab"][data-value="${adminTab}"]`);
         await sleep(1500);
       }
-      const { result } = await tab.send('Page.captureScreenshot', { format: 'png' });
-      const file = join(outDir, `${name}-${w}x${h}.png`);
-      writeFileSync(file, Buffer.from(result.data, 'base64'));
-      console.log('✓', file);
+      if (button) {
+        await click(`[data-adm="${button}"]`);
+        await sleep(1500);
+      }
+      if (action) {
+        await action();
+        await sleep(900);
+      }
+      await capture(name, w, h);
     }
+  }
+
+  // Page du téléphone. L'écran d'accueil est affiché juste avant : le téléphone le voit « connecté ».
+  await tab.send('Page.navigate', { url: `http://127.0.0.1:${ambient}/` });
+  await sleep(2500);
+  await tab.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  const phoneShots = [
+    ['telephone-association', '#code=exemple'],
+    ['telephone-telecommande', `#cle=${phone}`],
+    ['telephone-reglages', `#cle=${phone}`, 'settings'],
+    ['telephone-etat', `#cle=${phone}`, 'status'],
+    ['telephone-maintenance', `#cle=${phone}`, 'maintenance'],
+  ];
+  for (const [name, hash, phoneTab] of phoneShots) {
+    await tab.send('Page.navigate', { url: 'about:blank' }); // un simple changement de # ne recharge pas la page
+    await tab.send('Page.navigate', { url: `http://127.0.0.1:${ambient}/telephone${hash}` });
+    await sleep(1500);
+    if (phoneTab) {
+      await click(`[data-adm="tab"][data-value="${phoneTab}"]`);
+      await sleep(1000);
+    }
+    await capture(name, 390, 844);
   }
   tab.close();
   return profile;

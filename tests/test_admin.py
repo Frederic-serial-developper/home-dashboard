@@ -208,6 +208,17 @@ def post(app, path, payload, content_type="application/json"):
     return status, json.loads(body)
 
 
+class DescribeChangesTest(unittest.TestCase):
+    def test_texts(self):
+        from quai.admin import describe_changes
+        self.assertEqual(describe_changes({"night_mode.end": "06:45"}), "Mode nuit : fin 06:45")
+        self.assertEqual(describe_changes({"general.show_seconds": False}), "Secondes masquées")
+        self.assertEqual(describe_changes({"preview.slot": ""}), "Bouton « Voir » : prochaine plage")
+        self.assertEqual(describe_changes({"schedule.weekdays_only": True}), "Trains en semaine seulement")
+        self.assertEqual(describe_changes({"ephemeris.enabled": True, "traffic.only_delays": False}),
+                         "2 réglages modifiés")
+
+
 class AdminRoutesTest(unittest.TestCase):
     def test_get(self):
         app = build_app()

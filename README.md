@@ -83,7 +83,7 @@ pas de menu contextuel ; le pointeur de souris est masqué.
 
 ### Admin
 Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisable au doigt
-(également à l'adresse `/admin`, par exemple depuis un téléphone si `host = "0.0.0.0"`) :
+(également à l'adresse `/admin` sur le Pi) :
 
 - **Réglages** : mode nuit (activé, début, fin), secondes affichées, filtre info trafic
   (retards et suppressions seulement), trains en semaine seulement, éphéméride, plage du bouton
@@ -92,19 +92,56 @@ Un **appui long sur l'heure** ouvre un écran de réglages plein écran, utilisa
   les changements restent en mémoire.
 - **État** : état de chaque source (météo, éphéméride, départs, info trafic) avec la dernière erreur,
   version, durée de fonctionnement, clé PRIM présente ou non, adresse.
+- **Téléphones** : associer un téléphone par QR code, voir les téléphones associés, en retirer
+  (voir [Piloter depuis un téléphone](#piloter-depuis-un-téléphone)).
 - **Maintenance** : rafraîchir les données, recharger l'écran, redémarrer le service
   (deuxième toucher pour confirmer ; l'écran se recharge tout seul), fermer l'affichage plein
   écran pour revenir au bureau (deuxième toucher pour confirmer), mettre à jour depuis git
   (voir [Mise à jour](#5-mise-à-jour)).
 
 L'admin n'est pas protégée par un code : quiconque touche l'écran peut changer ces réglages.
-Depuis un autre appareil (`/admin` ouvert sur un téléphone quand `host = "0.0.0.0"`), elle est
-en **lecture seule** : l'état se consulte, mais réglages, redémarrage, fermeture de l'affichage
-et mise à jour ne se font que sur l'écran du Pi. Les pages d'autres sites ne peuvent pas
+Depuis un autre appareil, seul un **téléphone associé** peut modifier quelque chose ; les autres
+consultent en **lecture seule**. Les pages d'autres sites ne peuvent pas
 l'atteindre : le serveur refuse les requêtes d'admin adressées à un nom inconnu (en-tête `Host`).
 Seuls `localhost`, le nom du Pi (avec ou sans `.local`) et les adresses IP sont acceptés ; un
 autre nom DNS du réseau local s'ajoute dans `[general] allowed_hosts`. Elle se referme seule
 après 3 minutes sans toucher.
+
+### Piloter depuis un téléphone
+Un téléphone **associé** sert de télécommande et d'admin, depuis le Wi-Fi de la maison.
+
+**Prérequis** : `host = "0.0.0.0"` dans la section `[general]` de `config.toml` (puis
+`sudo systemctl restart quai`), et le Pi nommé `quai` sur le réseau, pour qu'il réponde à
+l'adresse **`http://quai.local:8080`** : `sudo raspi-config` → *System Options* → *Hostname* → `quai`,
+puis redémarrer le Pi.
+
+**Associer un téléphone** (une fois) :
+1. Sur l'écran : appui long sur l'heure → onglet **Téléphones** → **Associer un téléphone**.
+   Un QR code s'affiche pendant 2 minutes ; il ne sert qu'une fois.
+2. Viser le QR code avec l'appareil photo du téléphone et toucher le lien.
+3. Donner un nom au téléphone (« Téléphone de Fred ») et toucher **Associer**.
+4. Conseillé : *Partager* → **Sur l'écran d'accueil**, pour l'ouvrir comme une application.
+
+La page du téléphone (`http://quai.local:8080/telephone`) a quatre onglets :
+
+| Onglet | Contenu |
+|--------|---------|
+| **Télécommande** | Ce qu'affiche l'écran (« Écran d'accueil · trains à partir de 17:00 », « Aperçu Soir »…) et la météo ; **Voir les trains** (30 s, ou retour à l'affichage normal), **Direction**, **Assombrir / Rallumer**, **Rafraîchir**, **Recharger** l'écran ; plage du bouton « Voir » |
+| **Réglages** | Les mêmes que sur l'écran |
+| **État** | Les mêmes informations que sur l'écran |
+| **Maintenance** | Rafraîchir les données, recharger l'écran, redémarrer le service, mettre à jour depuis git. « Fermer l'affichage » reste réservé à l'écran |
+
+Quand un téléphone agit, l'écran l'indique discrètement pendant 4 s (« Téléphone de Fred ·
+Direction : Soir »), à la place de « ● À jour » en disposition Trajet, en haut au centre en
+disposition Ambiance. « Rallumer » en mode nuit rallume l'écran 10 minutes.
+
+**Sécurité** : le téléphone reçoit une clé secrète, gardée sur le téléphone (et dans le lien
+`…/telephone#cle=…`, pour que le raccourci de l'écran d'accueil la retrouve : ne partagez pas ce lien).
+Le Pi n'en garde que l'empreinte, dans `.cache/phones.json`. Associer un nouveau téléphone et
+**retirer** un téléphone (onglet Téléphones, deuxième toucher pour confirmer) ne se font que sur
+l'écran ; un téléphone retiré repasse aussitôt en lecture seule. Les échanges passent en HTTP
+simple sur le réseau local : n'exposez pas le Pi sur Internet (pour un accès hors de la maison,
+passez par un VPN comme Tailscale).
 
 ### Mode nuit
 De 23:00 à 06:30 (réglable), l'écran descend à environ 30 % de luminosité avec une teinte plus chaude.
@@ -216,7 +253,7 @@ nom du champ en cause : `journalctl -u quai -n 20` pour la voir.
 
 | Section | Rôle |
 |---------|------|
-| `[general]` | Port, fuseau horaire, affichage des secondes, masquage du pointeur. `host = "0.0.0.0"` permet d'ouvrir l'écran depuis un autre appareil du réseau |
+| `[general]` | Port, fuseau horaire, affichage des secondes, masquage du pointeur. `host = "0.0.0.0"` permet d'ouvrir l'écran depuis un autre appareil du réseau (nécessaire pour [piloter depuis un téléphone](#piloter-depuis-un-téléphone)) |
 | `[prim]` | Clé API |
 | `[weather]` | Nom affiché et coordonnées du lieu |
 | `[night_mode]` | Plage du mode nuit |
@@ -353,6 +390,10 @@ Si une version installée ainsi ne démarre plus, l'ancien commit est noté dans
 | Gare introuvable | `python3 -m quai --find "Nom"` et recopier l'identifiant dans `stop_area_id` |
 | L'écran se met en veille | `sudo raspi-config nonint do_blanking 1`, puis redémarrer |
 | Afficher les trains en dehors des plages pour tester | `python3 -m quai --force-slot Matin` (après `sudo systemctl stop quai`) |
+| « Le Pi n'est pas joignable depuis le réseau » en associant un téléphone | Mettre `host = "0.0.0.0"` dans `[general]`, puis `sudo systemctl restart quai` |
+| Le téléphone n'ouvre pas `quai.local` | Vérifier qu'il est sur le Wi-Fi de la maison et que le Pi s'appelle `quai` (`hostname`) ; sinon, ouvrir `http://<adresse IP du Pi>:8080/telephone` et associer de nouveau |
+| Télécommande : « écran injoignable » | L'affichage du Pi est fermé ou figé : le rouvrir (`deploy/kiosk.sh start`) ou redémarrer le service |
+| Téléphone perdu | Sur l'écran : admin → Téléphones → **Retirer** |
 
 Diagnostic complet de l'état des sources : <http://localhost:8080/api/health>.
 
@@ -423,8 +464,10 @@ node tools/screenshots.mjs --python python3.12  # si python3 est plus ancien que
 node tools/screenshots.mjs --browser "/chemin/vers/chromium"
 node tools/screenshots.mjs --out docs/captures  # met à jour les captures versionnées
 ```
-Les deux dispositions, les panneaux de détail (météo, ligne, éphéméride) et les trois onglets de
-l'admin, en 800 × 480 et 1280 × 720. Les captures du dépôt sont dans [`docs/captures/`](docs/captures/).
+Les deux dispositions, les panneaux de détail (météo, ligne, éphéméride), les quatre onglets de
+l'admin, le QR code d'association et le message affiché quand un téléphone agit, en 800 × 480 et
+1280 × 720 ; puis la page du téléphone (association, télécommande, réglages, état, maintenance) en
+390 × 844. Les captures du dépôt sont dans [`docs/captures/`](docs/captures/).
 
 ### Organisation du code
 ```
@@ -442,9 +485,12 @@ quai/            serveur Python (bibliothèque standard uniquement)
   demo.py          fausses réponses d'API pour le mode démo
   server.py        serveur HTTP et routes /api/*
   admin.py         réglages de l'admin et écriture ciblée de config.toml
+  phones.py        téléphones associés : codes d'association, clés, liste
+  remote.py        télécommande : commandes du téléphone vers l'écran
 web/             interface (HTML, CSS, JavaScript sans framework ni compilation)
+  telephone.html   page du téléphone (js/phone.js) ; js/qr.js génère les QR codes
 tests/           tests Python et réponses d'API enregistrées (fixtures/)
-tests_js/        tests des fonctions pures de web/js/lib.js
+tests_js/        tests des fonctions pures de web/js/lib.js et du générateur de QR codes
 deploy/          installation, mise à jour, service systemd, kiosque
 tools/           captures d'écran automatiques
 ```
@@ -461,6 +507,11 @@ tools/           captures d'écran automatiques
 | `GET /api/admin` | Réglages modifiables, état des sources, informations système |
 | `POST /api/admin/settings` | `{"changes": {"night_mode.start": "22:30", …}}` : applique et enregistre (JSON obligatoire) |
 | `POST /api/admin/restart` | Redémarre le serveur (même processus, mêmes options) |
+| `POST /api/admin/remote` | Télécommande : `{"action": "peek"}` (aussi `unpeek`, `switch`, `refresh`, `reload`, ou `dim` avec `"value": true/false`) |
+| `POST /api/admin/pair/start`, `…/pair/cancel` | Écran du Pi : affiche ou annule un code d'association (adresse du QR code) |
+| `POST /api/admin/phones/revoke` | Écran du Pi : `{"id": "…"}` retire un téléphone |
+| `POST /api/phone/pair` | Téléphone : `{"code": "…", "name": "…"}` échange le code contre une clé (en-tête `X-Quai-Phone` ensuite) |
+| `GET /api/screen/events` | Écran du Pi : attend les commandes (requête longue, 25 s) et transmet son état |
 
 ### Licences
 La police [Inter](https://rsms.me/inter/) est distribuée sous licence SIL Open Font License 1.1

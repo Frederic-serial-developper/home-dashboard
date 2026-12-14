@@ -952,6 +952,220 @@ body.admin-open .admin { opacity: 1; transform: none; }
 .adm-toast--ok { color: var(--ok); }
 .adm-toast--bad { color: var(--bad); }
 
+/* ───────────── Message discret quand un téléphone agit ───────────── */
+
+/* Disposition Trajet : à la place de l'indicateur « À jour » ; Ambiance : en haut, au centre. */
+.remote-toast {
+  position: fixed;
+  left: var(--pad);
+  bottom: calc(var(--pad) - 0.1rem);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 20rem;
+  padding: 0.45rem 1rem 0.45rem 0.7rem;
+  border-radius: 999px;
+  background: #1E2430;
+  border: 1px solid var(--card-border);
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.45);
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  opacity: 0;
+  transform: translateY(0.5rem);
+  transition: opacity 250ms ease, transform 250ms var(--ease-out);
+  pointer-events: none;
+}
+.remote-toast.is-shown { opacity: 1; transform: none; }
+.remote-toast svg { width: 1.1rem; height: 1.1rem; flex: none; fill: none; stroke: var(--ok); stroke-width: 2; }
+.remote-toast > span { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.remote-toast b { color: var(--text); font-weight: 500; }
+.remote-toast span span, .remote-toast b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app[data-layout="ambient"] ~ .remote-toast {
+  left: 50%;
+  bottom: auto;
+  top: calc(var(--pad) + 0.05rem);
+  max-width: 26rem;
+  transform: translate(-50%, -0.5rem);
+}
+.app[data-layout="ambient"] ~ .remote-toast > span { flex-direction: row; gap: 0.4rem; }
+.app[data-layout="ambient"] ~ .remote-toast span span::before { content: "· "; }
+.app[data-layout="ambient"] ~ .remote-toast.is-shown { transform: translate(-50%, 0); }
+
+/* ───────────── Admin : téléphones associés et QR code ───────────── */
+
+.adm-phone > svg, .rc-btn svg, .adm-tabbar svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.adm-phone > svg { width: 1.5rem; height: 1.5rem; flex: none; color: var(--text-2); }
+.adm-btn--small { min-height: 2.6rem; padding: 0 0.9rem; flex: none; font-size: var(--fs-small); }
+.adm-btn--primary { width: 100%; background: rgba(61, 220, 151, 0.14); border-color: var(--ok); }
+
+.pair {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(5, 7, 11, 0.82);
+}
+.pair__card {
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+  width: min(40rem, calc(100% - 2rem));
+  padding: 1.4rem 1.6rem;
+  border-radius: 1.5rem;
+  background: var(--sheet);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.5);
+}
+.pair__qr { flex: none; width: 13rem; height: 13rem; border-radius: 0.8rem; overflow: hidden; background: #fff; }
+.pair__qr svg { display: block; width: 100%; height: 100%; }
+.pair__qr.is-expired { opacity: 0.15; }
+.pair__text { flex: 1; min-width: 0; }
+.pair__text h2 { margin: 0 0 0.5rem; font-size: 1.35rem; }
+.pair__text ol { margin: 0.2rem 0 0; padding-left: 1.1rem; color: var(--text-2); font-size: 0.9rem; line-height: 1.55; }
+.pair__text ol b { color: var(--text); font-weight: 500; }
+.pair__timer { display: flex; align-items: center; gap: 0.6rem; min-height: 1.2rem; margin-top: 1rem; font-size: var(--fs-small); color: var(--text-2); }
+.pair__bar { flex: 1; height: 0.3rem; border-radius: 1rem; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.pair__bar i { display: block; height: 100%; background: var(--ok); transform-origin: left; transition: transform 1s linear; }
+.pair__expired { color: var(--warn); font-weight: 600; }
+.pair__url { margin: 0.6rem 0 0; font-size: var(--fs-small); color: var(--text-3); overflow-wrap: anywhere; }
+.pair__error { color: var(--warn); font-size: 0.875rem; line-height: 1.4; }
+.pair__btns { display: flex; gap: 0.5rem; margin-top: 1rem; }
+.pair__btns .adm-btn { flex: 1; min-height: 2.75rem; }
+
+/* ───────────── Page du téléphone (/telephone) ───────────── */
+
+html.phone-page { font-size: 16px; }
+body.phone { height: auto; min-height: 100dvh; overflow: auto; }
+.admin.is-phone { opacity: 1; transform: none; transition: none; }
+.is-phone .adm-head--phone {
+  display: block;
+  padding: calc(env(safe-area-inset-top) + 1.4rem) 1.1rem 0.4rem;
+  border-bottom: 0;
+}
+.adm-head--phone h1 { margin: 0 0 0.2rem; font-size: 1.75rem; font-weight: 700; letter-spacing: -0.01em; }
+.adm-sub { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: 0.875rem; color: var(--text-2); }
+.adm-sub i { width: 0.5rem; height: 0.5rem; border-radius: 50%; flex: none; background: var(--text-3); }
+.adm-sub--ok i { background: var(--ok); }
+.adm-sub--warn i { background: var(--warn); }
+.adm-sub--bad i { background: var(--bad); }
+.is-phone .adm-body { padding: 0.9rem 1rem 1.5rem; }
+.is-phone .adm-grid { grid-template-columns: 1fr; gap: 0.6rem; }
+.is-phone .adm-grid--fill { height: auto; }
+.is-phone .adm-group { margin-bottom: 0.6rem; }
+.is-phone .adm-row { min-height: 3.6rem; }
+.is-phone .adm-upd__body { flex: none; }
+.is-phone .adm-toast { bottom: calc(env(safe-area-inset-bottom) + 5.5rem); }
+
+.adm-tabbar {
+  display: flex;
+  flex: none;
+  padding: 0.4rem 0.25rem calc(env(safe-area-inset-bottom) + 0.5rem);
+  background: rgba(19, 24, 35, 0.96);
+  border-top: 1px solid var(--card-border);
+}
+.adm-tabbar .adm-tab {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+  min-height: 3.2rem;
+  padding: 0.3rem 0;
+  border-radius: 0.8rem;
+  background: none;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--text-3);
+}
+.adm-tabbar .adm-tab svg { width: 1.5rem; height: 1.5rem; }
+.adm-tabbar .adm-tab.is-active { color: var(--ok); background: none; }
+
+/* Télécommande */
+.rc-now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.1rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--card-border);
+}
+.rc-now b { display: block; font-size: 1.5rem; font-weight: 600; }
+.rc-now small { display: block; margin-top: 0.1rem; font-size: 0.8125rem; color: var(--text-2); }
+.rc-now__pill { flex: none; padding: 0.3rem 0.7rem; border-radius: 999px; background: rgba(255, 255, 255, 0.07); font-size: 0.8125rem; white-space: nowrap; }
+.rc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.rc-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.8rem;
+  min-height: 6.2rem;
+  padding: 0.9rem;
+  border-radius: 1.1rem;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-align: left;
+}
+.rc-btn:active { background: var(--card-press); }
+.rc-btn:disabled { opacity: 0.4; }
+.rc-btn svg { width: 1.6rem; height: 1.6rem; }
+.rc-btn small { display: block; margin-top: 0.15rem; font-weight: 400; font-size: 0.75rem; color: var(--text-2); }
+.rc-btn--wide { grid-column: span 2; flex-direction: row; align-items: center; justify-content: flex-start; gap: 1rem; min-height: 4.4rem; }
+.rc-btn--hot { background: linear-gradient(135deg, rgba(61, 220, 151, 0.22), rgba(61, 220, 151, 0.06)); border-color: rgba(61, 220, 151, 0.45); }
+.rc-btn--hot svg { color: var(--ok); }
+.adm-lock {
+  margin-bottom: 1rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius);
+  background: rgba(255, 181, 71, 0.08);
+  border: 1px solid rgba(255, 181, 71, 0.3);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.adm-lock > b:first-child { display: block; margin-bottom: 0.2rem; color: var(--warn); font-weight: 600; }
+.adm-lock b { color: var(--text); font-weight: 500; }
+.adm-group.is-locked { opacity: 0.45; }
+
+/* Association, sur le téléphone */
+.pair-ph { max-width: 30rem; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 3rem) 1.25rem 2rem; }
+.pair-ph[hidden] { display: none; }
+.pair-ph__hero { display: grid; place-items: center; width: 4.5rem; height: 4.5rem; margin-bottom: 1.2rem; border-radius: 1.3rem; background: rgba(61, 220, 151, 0.14); }
+.pair-ph__hero svg { width: 2.3rem; height: 2.3rem; fill: none; stroke: var(--ok); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pair-ph h1 { margin: 0 0 0.4rem; font-size: 1.75rem; }
+.pair-ph__lead { margin: 0; color: var(--text-2); line-height: 1.45; }
+.pair-ph__form { display: flex; flex-direction: column; margin-top: 1.6rem; }
+.pair-ph__form label { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-2); }
+.pair-ph__form input {
+  margin: 0.4rem 0 0.5rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.9rem;
+  border: 1px solid var(--ok);
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.1rem;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pair-ph__form small { font-size: 0.8125rem; color: var(--text-3); }
+.pair-ph__ok { min-height: 3.4rem; margin-top: 1.2rem; border-radius: 1rem; background: var(--ok); color: #06130D; font-weight: 700; font-size: 1.05rem; text-align: center; }
+.pair-ph__ok:disabled { opacity: 0.5; }
+.pair-ph__error { min-height: 1.2rem; margin: 0.8rem 0 0; color: var(--warn); font-size: 0.875rem; line-height: 1.4; }
+.pair-ph__tip { margin-top: 1.4rem; font-size: 0.8125rem; color: var(--text-3); text-align: center; line-height: 1.45; }
+
 /* ───────────── Animations ───────────── */
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }

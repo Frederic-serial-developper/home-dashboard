@@ -328,5 +328,137 @@ class RemoteAdminTest(unittest.TestCase):
         self.assertEqual(status, 200)
 
 
+PHONE_IP = "192.168.1.30"
+JSON = "application/json"
+
+
+class PhoneTest(unittest.TestCase):
+    """Téléphones associés : association par code, droits, télécommande."""
+
+    def setUp(self):
+        self.calls = []
+        self.app = build_app(paris(2026, 12, 9, 7, 38))
+        self.app.admin = AdminService(None, self.app.reconfigure, lambda: self.calls.append("restart"),
+                                      lambda: self.calls.append("kiosk"))
+
+    def call(self, method, path, payload=None, token="", client=PHONE_IP):
+        body = json.dumps(payload).encode() if payload is not None else b""
+        status, headers, raw = self.app.handle(method, path, body, JSON, host="192.168.1.20:8080",
+                                               client=client, phone_token=token)
+        return status, json.loads(raw) if raw and headers.get("Content-Type", "").startswith("application/json") else raw
+
+    def pair(self, name="Téléphone de Fred"):
+        status, start = self.call("POST", "/api/admin/pair/start", {}, client="127.0.0.1")
+        self.assertEqual(status, 200, start)
+        code = start["url"].split("#code=")[1]
+        status, data = self.call("POST", "/api/phone/pair", {"code": code, "name": name})
+        self.assertEqual(status, 200, data)
+        return data["token"]
+
+    def test_pairing_url_uses_local_name(self):
+        _, start = self.call("POST", "/api/admin/pair/start", {}, client="127.0.0.1")
+        self.assertRegex(start["url"], r"^http://quai\.local:8080/telephone#code=[\w-]{20,}$")  # démo
+        self.assertTrue(start["active"])
+
+    def test_pairing_needs_reachable_server(self):
+        self.app.demo = False  # host = 127.0.0.1 par défaut : injoignable depuis un téléphone
+        status, data = self.call("POST", "/api/admin/pair/start", {}, client="127.0.0.1")
+        self.assertEqual(status, 400)
+        self.assertIn('host = "0.0.0.0"', data["error"])
+
+    def test_pair_and_roles(self):
+        token = self.pair()
+        _, data = self.call("GET", "/api/admin", token=token)
+        self.assertEqual((data["system"]["role"], data["system"]["device"]), ("phone", "Téléphone de Fred"))
+        self.assertFalse(data["system"]["read_only"])
+        self.assertFalse(data["system"]["can_close_kiosk"])
+        self.assertIsNone(data["phones"])  # la liste n'est montrée que sur le Pi
+        self.assertIsNone(data["pairing"])
+        _, data = self.call("GET", "/api/admin", token="clé-inconnue")
+        self.assertEqual(data["system"]["role"], "viewer")
+        _, data = self.call("GET", "/api/admin", client="127.0.0.1")
+        self.assertEqual(data["system"]["role"], "screen")
+        self.assertEqual([p["name"] for p in data["phones"]], ["Téléphone de Fred"])
+        self.assertEqual(data["pairing"]["paired"], "Téléphone de Fred")
+        # La page du téléphone ouverte sur le Pi lui-même garde les droits d'un téléphone.
+        _, data = self.call("GET", "/api/admin", token=token, client="127.0.0.1")
+        self.assertEqual(data["system"]["role"], "phone")
+
+    def test_pair_errors(self):
+        status, data = self.call("POST", "/api/phone/pair", {"code": "faux", "name": "A"})
+        self.assertEqual(status, 403)
+        self.assertIn("nouveau QR code", data["error"])
+        status, _, _ = self.app.handle("POST", "/api/phone/pair", b"{}", "text/plain", client=PHONE_IP)
+        self.assertEqual(status, 415)
+        self.assertEqual(self.call("POST", "/api/phone/pair", [1])[0], 400)
+        status, _, _ = self.app.handle("POST", "/api/phone/pair", b"{}", JSON, host="evil.example", client=PHONE_IP)
+        self.assertEqual(status, 403)
+
+    def test_phone_can_change_settings_and_screen_is_told(self):
+        token = self.pair()
+        after = self.app.remote.last_id
+        status, _ = self.call("POST", "/api/admin/settings", {"changes": {"night_mode.start": "23:30"}}, token=token)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.app.config.night_mode.start.strftime("%H:%M"), "23:30")
+        (event,) = self.app.remote.wait(after, timeout=0)["events"]
+        self.assertEqual((event["type"], event["by"], event["text"]),
+                         ("config", "Téléphone de Fred", "Mode nuit : début 23:30"))
+
+    def test_phone_restart_but_not_screen_only_routes(self):
+        token = self.pair()
+        self.assertEqual(self.call("POST", "/api/admin/restart", {}, token=token)[0], 200)
+        self.assertEqual(self.calls, ["restart"])
+        for path in ("/api/admin/close-kiosk", "/api/admin/pair/start", "/api/admin/pair/cancel",
+                     "/api/admin/phones/revoke"):
+            status, data = self.call("POST", path, {}, token=token)
+            self.assertEqual(status, 403, path)
+            self.assertIn("écran du Pi", data["error"])
+        self.assertEqual(self.calls, ["restart"])
+
+    def test_viewer_cannot_command(self):
+        status, _ = self.call("POST", "/api/admin/remote", {"action": "peek"})
+        self.assertEqual(status, 403)
+        self.assertEqual(self.app.remote.last_id, 0)
+
+    def test_remote_command(self):
+        token = self.pair()
+        after = self.app.remote.last_id
+        status, data = self.call("POST", "/api/admin/remote", {"action": "dim", "value": True}, token=token)
+        self.assertEqual(status, 200)
+        self.assertIn("connected", data["screen"])
+        (event,) = self.app.remote.wait(after, timeout=0)["events"]
+        self.assertEqual((event["action"], event["value"], event["by"]), ("dim", True, "Téléphone de Fred"))
+        status, data = self.call("POST", "/api/admin/remote", {"action": "formater"}, token=token)
+        self.assertEqual((status, data["error"]), (400, "Commande inconnue"))
+
+    def test_screen_events_only_on_the_pi(self):
+        self.app.remote.command("peek")
+        status, data = self.call("GET", "/api/screen/events?after=0&wait=0")
+        self.assertEqual((status, data["enabled"], data["events"]), (200, False, []))
+        status, data = self.call("GET", "/api/screen/events?after=0&wait=0&layout=ambient&dimmed=1", client="::1")
+        self.assertTrue(data["enabled"])
+        self.assertEqual(data["events"][0]["action"], "peek")
+        self.assertTrue(self.app.remote.screen()["dimmed"])
+
+    def test_revoke(self):
+        token = self.pair()
+        phone_id = self.app.phones.list()[0]["id"]
+        status, data = self.call("POST", "/api/admin/phones/revoke", {"id": phone_id}, client="127.0.0.1")
+        self.assertEqual((status, data["phones"]), (200, []))
+        self.assertEqual(self.call("POST", "/api/admin/remote", {"action": "peek"}, token=token)[0], 403)
+        self.assertEqual(self.call("POST", "/api/admin/phones/revoke", {"id": phone_id}, client="127.0.0.1")[0], 400)
+
+    def test_pages(self):
+        status, headers, _ = self.app.handle("GET", "/admin", client=PHONE_IP)
+        self.assertEqual((status, headers["Location"]), (302, "/telephone"))
+        status, headers, body = self.app.handle("GET", "/telephone", client=PHONE_IP)
+        self.assertEqual(status, 200)
+        self.assertIn(b"js/phone.js", body)
+        status, headers, _ = self.app.handle("GET", "/telephone/", client=PHONE_IP)
+        self.assertEqual((status, headers["Location"]), (301, "/telephone"))
+        status, _, body = self.app.handle("GET", "/admin", client="127.0.0.1")
+        self.assertIn(b"js/app.js", body)
+
+
 if __name__ == "__main__":
     unittest.main()

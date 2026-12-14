@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="fr" class="phone-page">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0B0E14">
+  <!-- Ajoutée à l'écran d'accueil, la page s'ouvre comme une application -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Quai">
+  <!-- La clé du téléphone (après le #) ne doit jamais partir vers un autre site -->
+  <meta name="referrer" content="no-referrer">
+  <title>Quai</title>
+  <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/phone.js"></script>
+</head>
+<body class="phone">
+  <!-- Après le scan du QR code : choix du nom du téléphone -->
+  <main class="pair-ph js-pairing" hidden></main>
+
+  <!-- Télécommande, réglages, état et maintenance (même code que l'admin de l'écran) -->
+  <section class="admin is-phone js-admin" aria-label="Quai" hidden>
+    <div class="admin__root js-admin-root"></div>
+    <div class="adm-toast js-admin-toast" role="status"></div>
+  </section>
+</body>
+</html>

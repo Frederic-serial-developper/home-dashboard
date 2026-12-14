@@ -32,6 +32,7 @@ from .config import Config, ConfigError, load_config
 from .ephemeris import EphemerisService
 from .demo import DEMO_API_KEY, make_demo_fetch
 from .http_client import HttpError, fetch_json, mask_secret
+from .phones import PhoneRegistry
 from .schedule import FORCE_NONE, find_active_slot
 from .server import QuaiApp, create_server
 from .stops import StopResolver, search_stop_areas
@@ -45,6 +46,8 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 KIOSK_SCRIPT = PROJECT_DIR / "deploy" / "kiosk.sh"
 #: Retient qu'une mise à jour faite depuis l'admin attend ``./deploy/update.sh`` (qui l'efface).
 UPDATE_STATE_FILE = PROJECT_DIR / ".cache" / "update.json"
+#: Téléphones associés (empreintes de leurs clés), hors du dépôt git.
+PHONES_FILE = PROJECT_DIR / ".cache" / "phones.json"
 
 
 def _parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
@@ -128,6 +131,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         transport=TransportService(config, fetch, now, resolver, forced_slot=args.force_slot),
         demo=args.demo,
         ephemeris=EphemerisService(config, fetch, now),
+        # En démo, les téléphones associés ne sont gardés qu'en mémoire.
+        phones=PhoneRegistry(None if args.demo else PHONES_FILE),
     )
     try:
         server = create_server(app, config.general.host, config.general.port)

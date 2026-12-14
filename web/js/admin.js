@@ -1,35 +1,68 @@
 /**
  * Quai — interface d'admin, pensée pour le doigt : réglages simples et état du serveur.
  *
- * - S'ouvre par un appui long sur l'heure (ou à l'adresse /admin).
- * - Chaque changement est appliqué tout de suite et enregistré dans config.toml
- *   (regroupé après un court délai, pour les appuis répétés sur + / −).
- * - Se referme seule après 3 minutes sans toucher l'écran.
+ * Deux usages :
+ * - **écran** (mode `screen`) : sur le Pi, par un appui long sur l'heure (ou à l'adresse /admin).
+ *   Se referme seule après 3 minutes sans toucher l'écran. L'onglet « Téléphones » associe
+ *   un téléphone par QR code et liste les téléphones associés.
+ * - **téléphone** (mode `phone`) : page /telephone, avec une télécommande de l'écran.
+ *
+ * Chaque changement est appliqué tout de suite et enregistré dans config.toml
+ * (regroupé après un court délai, pour les appuis répétés sur + / −).
  * @module admin
  */
 
 import * as L from './lib.js';
+import { qrSvg } from './qr.js';
 
 const SAVE_DELAY_MS = 700;
 const IDLE_MS = 180_000;
 const HEALTH_POLL_MS = 5_000;
 const CONFIRM_MS = 4_000;
+const PAIRING_POLL_MS = 1_500;
+const REMOTE_RELOAD_MS = 1_500;   // l'écran signale son nouvel état en moins d'une seconde
+const PHONE_POLL_MS = 3_000;      // téléphone : l'état de l'écran reste à jour
 
 const esc = L.escapeHtml;
 
-/** Actions refusées quand l'admin est ouverte depuis un autre appareil que le Pi. */
-const WRITE_ACTIONS = new Set(['toggle', 'choice', 'time', 'restart', 'kiosk', 'update-check', 'update-install']);
-const READ_ONLY_TEXT = 'Lecture seule : les modifications se font sur l\'écran du Pi.';
+/** Actions refusées quand l'admin est ouverte depuis un appareil non associé. */
+const WRITE_ACTIONS = new Set(['toggle', 'choice', 'time', 'restart', 'kiosk', 'update-check', 'update-install',
+  'remote', 'pair-start', 'revoke']);
+const READ_ONLY_TEXT = 'Lecture seule : associez ce téléphone depuis l\'écran du Pi (Admin › Téléphones).';
 
-/** Vrai si l'admin est consultée depuis un autre appareil (le serveur refuse alors les modifications). */
+/** Vrai si l'admin est consultée depuis un appareil non associé (le serveur refuse alors les modifications). */
 const readOnly = () => !!admin.data?.system?.read_only;
+/** Vrai sur la page du téléphone (et non sur l'écran du Pi). */
+const isPhone = () => admin.mode === 'phone';
+
+const ICONS = {
+  phone: '<rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+  remote: '<rect x="7" y="2.5" width="10" height="19" rx="3"/><circle cx="12" cy="8" r="2"/><path d="M10 14h.01M14 14h.01M10 17h.01M14 17h.01"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  status: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  maintenance: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
+  train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M9 21l-2-4M15 21l2-4"/><circle cx="9" cy="14" r=".6"/><circle cx="15" cy="14" r=".6"/>',
+  back: '<path d="M9 14l-5-5 5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
+  switch: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>',
+  sun: '<path d="M12 3v2M12 19v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M3 12h2M19 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/><circle cx="12" cy="12" r="4"/>',
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>',
+  screen: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+};
+const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const admin = {
   el: null,
   hooks: null,
+  /** `screen` (écran du Pi) ou `phone` (page /telephone). */
+  mode: 'screen',
+  /** Clé du téléphone associé, jointe à chaque requête (en-tête X-Quai-Phone). */
+  token: '',
   open: false,
   tab: 'settings',
   data: null,
+  /** Météo actuelle, pour le résumé de la télécommande (téléphone). */
+  weather: null,
   error: '',
   /** Réglages modifiés à l'écran mais pas encore envoyés au serveur. */
   pending: {},
@@ -44,13 +77,22 @@ const admin = {
   /** Mise à jour : `busy` ('' | 'check' | 'install'), dernier résultat de recherche, dernière erreur. */
   update: { busy: '', result: null, error: '', details: '' },
   restartText: '',
+  /** QR code d'association affiché sur l'écran : `{ url, svg, error }` ou `null`. */
+  pairing: null,
+  pairingTimer: 0,
+  /** Commande de télécommande en cours d'envoi. */
+  sending: '',
 };
 
 /**
- * @param {{onSaved: () => void, onRestart: () => void, onRefresh: () => Promise<void>}} hooks
+ * @param {{onSaved: () => void, onRestart: () => void, onRefresh: () => Promise<void>,
+ *   onReload?: () => void}} hooks
+ * @param {{mode?: 'screen' | 'phone', token?: string}} [options]
  */
-export function installAdmin(hooks) {
+export function installAdmin(hooks, { mode = 'screen', token = '' } = {}) {
   admin.hooks = hooks;
+  admin.mode = mode;
+  admin.token = token;
   admin.el = document.querySelector('.js-admin');
   admin.el.addEventListener('click', onClick);
   admin.el.addEventListener('pointerdown', armIdle, { passive: true });
@@ -58,10 +100,18 @@ export function installAdmin(hooks) {
 
 export const isAdminOpen = () => admin.open;
 
+/** Dernières données reçues (`/api/admin`), ou `null`. */
+export const adminData = () => admin.data;
+
+/** Recharge les données si l'admin est ouverte (réglages changés depuis un téléphone…). */
+export function refreshAdmin() {
+  if (admin.open) load();
+}
+
 export function openAdmin() {
   if (admin.open) return;
   admin.open = true;
-  admin.tab = 'settings';
+  admin.tab = isPhone() ? 'remote' : 'settings';
   admin.confirm.until = 0;
   admin.update = { busy: '', result: null, error: '', details: '' };
   admin.el.hidden = false;
@@ -72,12 +122,13 @@ export function openAdmin() {
   load();
   armIdle();
   clearInterval(admin.pollTimer);
-  admin.pollTimer = setInterval(() => { if (admin.tab !== 'settings') load(); }, HEALTH_POLL_MS);
+  admin.pollTimer = setInterval(() => { if (admin.tab !== 'settings') load(); }, isPhone() ? PHONE_POLL_MS : HEALTH_POLL_MS);
 }
 
 export function closeAdmin() {
-  if (!admin.open) return;
+  if (!admin.open || isPhone()) return;
   if (Object.keys(admin.pending).length) save();
+  if (admin.pairing) cancelPairing();
   admin.open = false;
   clearTimeout(admin.idleTimer);
   clearInterval(admin.pollTimer);
@@ -88,16 +139,20 @@ export function closeAdmin() {
 
 function armIdle() {
   clearTimeout(admin.idleTimer);
-  if (admin.open) admin.idleTimer = setTimeout(closeAdmin, IDLE_MS);
+  if (admin.open && !isPhone()) admin.idleTimer = setTimeout(closeAdmin, IDLE_MS);
 }
 
 // ───────────────────────────── Échanges avec le serveur ─────────────────────────────
+
+function authHeaders(extra = {}) {
+  return admin.token ? { ...extra, 'X-Quai-Phone': admin.token } : extra;
+}
 
 async function postJson(path, payload) {
   const response = await fetch(path, {
     method: 'POST',
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
   const data = await response.json().catch(() => ({}));
@@ -107,10 +162,14 @@ async function postJson(path, payload) {
 
 async function load() {
   try {
-    const response = await fetch('api/admin', { cache: 'no-store' });
+    const response = await fetch('api/admin', { cache: 'no-store', headers: authHeaders() });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     admin.data = await response.json();
     admin.error = '';
+    if (isPhone()) {
+      admin.weather = await fetch('api/weather', { cache: 'no-store' }).then((r) => r.json()).catch(() => admin.weather);
+    }
+    checkPaired();
   } catch {
     admin.error = 'Serveur injoignable';
   }
@@ -215,6 +274,82 @@ async function restart() {
   }
 }
 
+// ───────────────────────────── Téléphones (écran du Pi) ─────────────────────────────
+
+/** Affiche un nouveau QR code d'association (valable 2 minutes, usage unique). */
+async function startPairing() {
+  admin.pairing = { url: '', svg: '', error: '' };
+  render();
+  try {
+    const result = await postJson('api/admin/pair/start', {});
+    admin.pairing = { url: result.url, svg: qrSvg(result.url), error: '' };
+    if (admin.data) admin.data.pairing = result;
+    admin.pairing.deadline = Date.now() + result.expires_in * 1000;
+    admin.pairing.total = result.expires_in;
+  } catch (error) {
+    admin.pairing = { url: '', svg: '', error: error.message || 'Association impossible' };
+  }
+  clearInterval(admin.pairingTimer);
+  admin.pairingTimer = setInterval(() => {
+    if (!admin.pairing) return;
+    render();
+    load();
+  }, PAIRING_POLL_MS);
+  render();
+}
+
+function cancelPairing() {
+  clearInterval(admin.pairingTimer);
+  if (admin.pairing?.url) postJson('api/admin/pair/cancel', {}).catch(() => {});
+  admin.pairing = null;
+  render();
+}
+
+/** Le téléphone a envoyé le code : on ferme le QR code et on l'annonce. */
+function checkPaired() {
+  const paired = admin.data?.pairing?.paired;
+  if (admin.pairing?.url && paired) {
+    clearInterval(admin.pairingTimer);
+    admin.pairing = null;
+    toast(`« ${paired} » associé`, 'ok');
+  }
+}
+
+async function revoke(id) {
+  try {
+    const result = await postJson('api/admin/phones/revoke', { id });
+    if (admin.data) admin.data.phones = result.phones;
+    toast('Téléphone retiré', 'ok');
+  } catch (error) {
+    toast(error.message || 'Retrait impossible', 'bad');
+  }
+  render();
+}
+
+// ───────────────────────────── Télécommande (téléphone) ─────────────────────────────
+
+const REMOTE_DONE = {
+  peek: 'Trains affichés sur l\'écran', unpeek: 'Retour à l\'affichage normal', switch: 'Direction changée',
+  refresh: 'Données rafraîchies', reload: 'Écran rechargé',
+};
+
+async function sendRemote(action, value) {
+  if (admin.sending) return;
+  admin.sending = action;
+  render();
+  try {
+    const result = await postJson('api/admin/remote', value === undefined ? { action } : { action, value });
+    if (admin.data) admin.data.screen = result.screen;
+    toast(action === 'dim' ? (value ? 'Écran assombri' : 'Écran rallumé') : REMOTE_DONE[action], 'ok');
+  } catch (error) {
+    toast(error.message || 'Commande impossible', 'bad');
+  }
+  admin.sending = '';
+  render();
+  // L'écran met à jour son état (aperçu, luminosité) : on le relit un instant plus tard.
+  setTimeout(load, REMOTE_RELOAD_MS);
+}
+
 function toast(text, kind) {
   const el = admin.el.querySelector('.js-admin-toast');
   el.textContent = text;
@@ -228,7 +363,7 @@ function toast(text, kind) {
 function onClick(event) {
   const target = event.target.closest('[data-adm]');
   if (!target || target.disabled) return;
-  const { adm, key, value, step } = target.dataset;
+  const { adm, key, value, step, action } = target.dataset;
   if (readOnly() && WRITE_ACTIONS.has(adm)) {
     toast(READ_ONLY_TEXT, 'bad');
     return;
@@ -241,6 +376,7 @@ function onClick(event) {
       admin.confirm.until = 0;
       render();
       if (value !== 'settings') load();
+      if (isPhone()) window.scrollTo(0, 0);
       break;
     case 'toggle': change(key, !values[key]); break;
     case 'choice': change(key, value); break;
@@ -253,7 +389,15 @@ function onClick(event) {
       target.disabled = true;
       admin.hooks.onRefresh().then(() => { toast('Données mises à jour', 'ok'); load(); });
       break;
-    case 'reload': window.location.reload(); break;
+    case 'reload':
+      // Depuis le téléphone, c'est l'écran du Pi qu'on recharge.
+      if (isPhone()) sendRemote('reload');
+      else window.location.reload();
+      break;
+    case 'remote': sendRemote(action, value === undefined ? undefined : value === 'true'); break;
+    case 'pair-start': startPairing(); break;
+    case 'pair-cancel': cancelPairing(); break;
+    case 'revoke': confirmThen(`revoke:${value}`, () => revoke(value)); break;
     case 'restart': confirmThen('restart', restart); break;
     case 'kiosk': confirmThen('kiosk', closeKiosk); break;
     case 'update-check': if (!admin.update.busy) checkUpdate(); break;
@@ -268,17 +412,35 @@ function currentValues() {
 
 // ───────────────────────────── Rendu ─────────────────────────────
 
+/** Onglets : identifiant, libellé, rendu. */
+function tabList() {
+  if (isPhone()) {
+    return [['remote', 'Télécommande', remoteHtml], ['settings', 'Réglages', settingsHtml],
+      ['status', 'État', statusHtml], ['maintenance', 'Maintenance', maintenanceHtml]];
+  }
+  const tabs = [['settings', 'Réglages', settingsHtml], ['status', 'État', statusHtml]];
+  // Associer un téléphone ne se fait que sur l'écran du Pi.
+  if (admin.data?.system?.role !== 'viewer') tabs.push(['phones', 'Téléphones', phonesHtml]);
+  tabs.push(['maintenance', 'Maintenance', maintenanceHtml]);
+  return tabs;
+}
+
 function render() {
   if (!admin.el) return;
-  const tabs = [['settings', 'Réglages'], ['status', 'État'], ['maintenance', 'Maintenance']].map(([id, label]) => `
+  const list = tabList();
+  if (!list.some(([id]) => id === admin.tab)) admin.tab = list[0][0];
+  const tabs = list.map(([id, label]) => `
     <button class="adm-tab tap${admin.tab === id ? ' is-active' : ''}" data-adm="tab" data-value="${id}"
-      role="tab" aria-selected="${admin.tab === id}">${label}</button>`).join('');
+      role="tab" aria-selected="${admin.tab === id}">${isPhone() ? svg(id) : ''}<span>${label}</span></button>`).join('');
   let content;
   if (admin.restarting) content = restartingHtml();
   else if (admin.update.busy === 'install') content = busyHtml('Installation de la mise à jour… vérification par les tests.');
   else if (!admin.data) content = `<div class="adm-empty">${esc(admin.error || 'Chargement…')}</div>`;
-  else content = { settings: settingsHtml, status: statusHtml, maintenance: maintenanceHtml }[admin.tab]();
-  const html = `
+  else content = list.find(([id]) => id === admin.tab)[2]();
+  const html = isPhone() ? `
+    <header class="adm-head adm-head--phone">${phoneHeadHtml(list)}</header>
+    <div class="adm-body">${content}</div>
+    <nav class="adm-tabbar" role="tablist">${tabs}</nav>` : `
     <header class="adm-head">
       <h2>Admin</h2>
       <div class="adm-tabs" role="tablist">${tabs}</div>
@@ -286,7 +448,7 @@ function render() {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </header>
-    <div class="adm-body">${content}</div>`;
+    <div class="adm-body">${content}</div>${admin.pairing ? pairingHtml() : ''}`;
   const root = admin.el.querySelector('.js-admin-root');
   if (root.__html !== html) {
     const scroll = root.querySelector('.adm-body')?.scrollTop || 0;
@@ -330,6 +492,139 @@ function choiceHtml(key, label, hint, options, values) {
       <span class="adm-row__text"><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</span>
       <span class="adm-segs">${buttons}</span>
     </div>`;
+}
+
+/** En-tête de la page du téléphone : titre de l'onglet et état de la connexion. */
+function phoneHeadHtml(list) {
+  const title = admin.tab === 'remote' ? 'Quai' : list.find(([id]) => id === admin.tab)[1];
+  const system = admin.data?.system;
+  const screen = admin.data?.screen;
+  let dot = 'ok';
+  let text;
+  if (!admin.data) {
+    dot = admin.error ? 'bad' : 'busy';
+    text = admin.error || 'Connexion…';
+  } else if (system.read_only) {
+    dot = 'warn';
+    text = 'Lecture seule';
+  } else {
+    if (!screen?.connected) dot = 'warn';
+    text = `${system.device || 'Écran du Pi'} · ${screen?.connected ? 'écran connecté' : 'écran injoignable'}`;
+  }
+  return `<h1>${esc(title)}</h1><p class="adm-sub adm-sub--${dot}"><i></i>${esc(text)}</p>`;
+}
+
+/** Onglet Télécommande du téléphone : état de l'écran et commandes. */
+function remoteHtml() {
+  const { screen, system, settings } = admin.data;
+  const values = currentValues();
+  const off = readOnly() || !screen?.connected;
+  const commute = screen?.layout === 'commute';
+  let mode;
+  if (!screen?.connected) mode = 'Écran injoignable : vérifiez qu\'il est allumé';
+  else if (screen.peek) mode = `Aperçu ${screen.peek} · 30 s`;
+  else if (commute) mode = `Trajet${screen.slot ? ` · ${screen.slot}` : ''}`;
+  else mode = `Écran d'accueil${screen.hint ? ` · ${screen.hint.toLowerCase()}` : ''}`;
+  const w = admin.weather?.current;
+  const pill = w ? `<span class="rc-now__pill">${esc(L.formatTemp(w.temp))} ${esc(w.label)}</span>` : '';
+  const btn = (action, icon, label, hint, { cls = '', value, disabled = false } = {}) => `
+    <button class="rc-btn tap${cls}" data-adm="remote" data-action="${action}"${value === undefined ? '' : ` data-value="${value}"`}
+      ${off || disabled || admin.sending ? 'disabled' : ''}>${svg(icon)}<span>${esc(label)}<small>${esc(hint)}</small></span></button>`;
+  const main = screen?.peek
+    ? btn('unpeek', 'back', 'Revenir à l\'affichage normal', `Fin de l'aperçu ${screen.peek}`, { cls: ' rc-btn--wide rc-btn--hot' })
+    : btn('peek', 'train', 'Voir les trains', commute ? 'Déjà affichés sur l\'écran' : 'Affiche la plage choisie pendant 30 s',
+      { cls: ' rc-btn--wide rc-btn--hot', disabled: commute });
+  const slots = settings.slots || [];
+  const lock = readOnly() ? `<div class="adm-lock"><b>Ce téléphone n'est pas associé</b>
+    Sur l'écran du Pi : appui long sur l'heure, puis <b>Admin › Téléphones › Associer un téléphone</b>,
+    et scannez le QR code.</div>` : '';
+  return `
+    ${lock}
+    <div class="rc-now">
+      <div><b>${esc(L.formatHM(new Date(), system.timezone))}</b><small>${esc(mode)}</small></div>${pill}
+    </div>
+    <section class="adm-group${readOnly() ? ' is-locked' : ''}">
+      <h3>Télécommande</h3>
+      <div class="rc-grid">
+        ${main}
+        ${btn('switch', 'switch', 'Direction', commute ? 'Autre sens pendant 30 s' : 'Aperçu de la prochaine plage')}
+        ${btn('dim', screen?.dimmed ? 'sun' : 'moon', screen?.dimmed ? 'Rallumer' : 'Assombrir',
+    screen?.dimmed ? 'L\'écran est assombri' : 'L\'écran est allumé', { value: !screen?.dimmed })}
+        ${btn('refresh', 'refresh', 'Rafraîchir', 'Météo et trains')}
+        ${btn('reload', 'screen', 'Recharger', 'La page de l\'écran')}
+      </div>
+    </section>
+    <section class="adm-group">
+      ${choiceHtml('preview.slot', 'Plage du bouton « Voir »', '', [['', 'Prochaine'], ...slots.map((s) => [s, s])], values)}
+    </section>`;
+}
+
+/** Onglet Téléphones de l'écran du Pi : téléphones associés, et association d'un nouveau. */
+function phonesHtml() {
+  const phones = admin.data.phones || [];
+  const nowMs = Date.now();
+  const tz = admin.data.system.timezone;
+  const rows = phones.map((p) => {
+    const confirming = admin.confirm.action === `revoke:${p.id}` && nowMs < admin.confirm.until;
+    return `
+    <div class="adm-row adm-phone">
+      ${svg('phone')}
+      <span class="adm-row__text"><b>${esc(p.name)}</b>
+        <small>Associé le ${esc(L.formatDay(p.created_at, tz))} · actif ${esc(L.agoText(p.last_seen, nowMs))}</small></span>
+      <button class="adm-btn adm-btn--danger adm-btn--small tap${confirming ? ' is-confirm' : ''}" data-adm="revoke"
+        data-value="${esc(p.id)}">${confirming ? 'Confirmer' : 'Retirer'}</button>
+    </div>`;
+  }).join('');
+  return `
+    <div class="adm-grid">
+      <section class="adm-group">
+        <h3>Téléphones associés</h3>
+        ${rows || '<div class="adm-row"><span class="adm-row__text"><b>Aucun téléphone</b><small>Associez-en un avec le bouton à droite.</small></span></div>'}
+        <p class="adm-foot">Un téléphone retiré repasse en lecture seule immédiatement.</p>
+      </section>
+      <section class="adm-group">
+        <h3>Ajouter</h3>
+        <button class="adm-btn adm-btn--primary tap" data-adm="pair-start">Associer un téléphone</button>
+        <p class="adm-foot">Un QR code s'affiche 2 minutes ; le téléphone doit être sur le même Wi-Fi.
+          Un téléphone associé peut modifier les réglages, piloter l'écran, redémarrer le service et
+          installer une mise à jour.</p>
+        <p class="adm-foot">Adresse : ${esc(admin.data.system.pairing_address)}/telephone</p>
+      </section>
+    </div>`;
+}
+
+/** Fenêtre du QR code d'association, par-dessus l'onglet Téléphones. */
+function pairingHtml() {
+  const p = admin.pairing;
+  let body;
+  if (p.error) {
+    body = `<div class="pair__text"><h2>Association impossible</h2><p class="pair__error">${esc(p.error)}</p>
+      <div class="pair__btns"><button class="adm-btn tap" data-adm="pair-cancel">Fermer</button></div></div>`;
+  } else if (!p.url) {
+    body = '<div class="pair__text"><h2>Préparation du code…</h2></div>';
+  } else {
+    const left = Math.max(0, Math.round((p.deadline - Date.now()) / 1000));
+    const expired = left === 0;
+    const clock = `${Math.floor(left / 60)}:${L.pad2(left % 60)}`;
+    body = `
+      <div class="pair__qr${expired ? ' is-expired' : ''}">${p.svg}</div>
+      <div class="pair__text">
+        <h2>Associer un téléphone</h2>
+        <ol>
+          <li>Ouvrez l'<b>appareil photo</b> du téléphone</li>
+          <li>Visez ce code et touchez le lien</li>
+          <li>Donnez un <b>nom</b> au téléphone</li>
+        </ol>
+        <div class="pair__timer">${expired ? '<span class="pair__expired">Code expiré</span>'
+    : `<span class="pair__bar"><i style="transform:scaleX(${(left / (p.total || 120)).toFixed(3)})"></i></span>${clock}`}</div>
+        <p class="pair__url">${esc(p.url.split('#')[0])} · usage unique</p>
+        <div class="pair__btns">
+          <button class="adm-btn tap" data-adm="pair-start">Nouveau code</button>
+          <button class="adm-btn tap" data-adm="pair-cancel">Annuler</button>
+        </div>
+      </div>`;
+  }
+  return `<div class="pair"><div class="pair__card">${body}</div></div>`;
 }
 
 function settingsHtml() {
@@ -419,9 +714,10 @@ function maintenanceHtml() {
           <button class="adm-btn tap" data-adm="refresh">Rafraîchir les données</button>
           <button class="adm-btn tap" data-adm="reload">Recharger l'écran</button>
           ${dangerBtn('restart', 'Redémarrer le service', system.can_restart)}
-          ${dangerBtn('kiosk', 'Fermer l\'affichage', system.can_close_kiosk)}
+          ${isPhone() ? '' : dangerBtn('kiosk', 'Fermer l\'affichage', system.can_close_kiosk)}
         </div>
         <p class="adm-note">${readOnly() ? esc(READ_ONLY_TEXT) : 'Les actions en rouge demandent un second toucher.'}</p>
+        ${isPhone() && !readOnly() ? '<p class="adm-note">« Fermer l\'affichage » n\'est possible que sur l\'écran du Pi.</p>' : ''}
       </section>
       <section class="adm-group adm-group--fill">
         <h3>Mise à jour</h3>

@@ -472,8 +472,23 @@ sont appliquées une à une (verrou), pour qu'aucune n'en efface une autre. Les 
 les routes `POST` refusent (403) un en-tête `Host` inconnu, contre le « DNS rebinding » : sont
 acceptés `localhost`, toute adresse IP, le nom de la machine (avec ou sans `.local`) et les noms de
 `general.allowed_hosts`. Les `POST` d'admin ne sont acceptés que depuis la machine elle-même
-(adresse de bouclage) ; depuis un autre appareil, `GET /api/admin` renvoie `system.read_only: true`
-et l'interface se met en lecture seule. Le redémarrage relance
+(adresse de bouclage) ou depuis un **téléphone associé** ; depuis un autre appareil, `GET /api/admin`
+renvoie `system.read_only: true` et l'interface se met en lecture seule.
+
+**Téléphones associés** (`quai/phones.py`, `quai/remote.py`, page `/telephone`). Sur l'écran,
+`POST /api/admin/pair/start` crée un code aléatoire (2 min, usage unique, un seul à la fois) ; l'admin
+l'affiche dans un QR code (`web/js/qr.js`, niveau M, versions 1 à 10) menant à
+`http://<nom du Pi>.local:<port>/telephone#code=…`. Le téléphone envoie le code et un nom à
+`POST /api/phone/pair` et reçoit une clé aléatoire de 256 bits, qu'il joint ensuite à chaque requête
+(en-tête `X-Quai-Phone`, non « simple » : une autre page web ne peut pas l'envoyer). Le serveur ne
+garde que l'empreinte SHA-256 des clés (`.cache/phones.json`, droits 600 ; en mémoire en démo).
+`GET /api/admin` indique `system.role` : `screen` (bouclage, sans clé), `phone` (clé valable) ou
+`viewer`. Un téléphone peut modifier les réglages, redémarrer, mettre à jour et envoyer des commandes
+(`POST /api/admin/remote`) ; associer, retirer (`/api/admin/phones/revoke`) et fermer l'affichage
+restent réservés à l'écran. L'écran attend les commandes par requête longue
+(`GET /api/screen/events?after=N`, 25 s, réservée au bouclage) en transmettant son état (disposition,
+assombri, aperçu, prochaine plage), que le téléphone affiche. Chaque action d'un téléphone (commande,
+réglage, redémarrage) est annoncée sur l'écran par un message de 4 s. Le redémarrage relance
 `python3 -m quai` dans le même processus (`execve`), sous systemd comme à la main. La fermeture de
 l'affichage lance `deploy/kiosk.sh stop` (Chromium de Quai et sa boucle de relance ; le serveur
 continue) ; indisponible en mode démo.

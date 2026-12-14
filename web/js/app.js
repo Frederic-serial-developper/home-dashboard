@@ -11,7 +11,7 @@
 
 import * as L from './lib.js';
 import { icon, installIcons } from './icons.js';
-import { closeAdmin, installAdmin, isAdminOpen, openAdmin } from './admin.js';
+import { closeAdmin, installAdmin, isAdminOpen, openAdmin, refreshAdmin } from './admin.js';
 
 const WEATHER_POLL_MS = 60_000;      // le serveur garde la météo 10 min en cache
 const EPHEMERIS_POLL_MS = 10 * 60_000; // les faits ne changent qu'avec la date (cache serveur)
@@ -23,6 +23,9 @@ const PEEK_MS = 30_000;              // aperçu des trains hors plage : 30 s
 const SWIPE_CLOSE_PX = 70;
 const LONG_PRESS_MS = 1_500;         // appui long sur l'heure : admin
 const RESTART_POLL_MS = 2_000;       // après un redémarrage, attente du nouveau serveur
+const REMOTE_RETRY_MS = 5_000;       // télécommande : nouvel essai si le serveur ne répond pas
+const REMOTE_WAKE_MS = 10 * 60_000;  // « Rallumer » depuis le téléphone, en mode nuit : 10 min
+const REMOTE_TOAST_MS = 4_000;       // message « Téléphone de Fred · Direction : Soir »
 
 const state = {
   config: null,
@@ -46,6 +49,8 @@ const state = {
   /** Dernière demande faite parce qu'une borne de plage était passée : `{ boundary, at }`. */
   boundaryAttempt: null,
   bootedAt: Date.now(),
+  /** Télécommande : dernier événement reçu, requête en cours, état déjà transmis au serveur. */
+  remote: { last: -1, controller: null, reported: '', toastTimer: 0, stopped: false },
 };
 
 /** Seule la réponse de la requête la plus récente compte (voir L.createSequencer). */
@@ -163,7 +168,7 @@ function peekSlot() {
 /** Affiche pendant 30 s les trains d'une plage (toucher sur « Trains à partir de… »). */
 function startPeek() {
   const slot = peekSlot();
-  if (!slot || state.transport.active) return;
+  if (!slot || !state.transport || state.transport.active) return;
   state.peek = { slot, until: Date.now() + PEEK_MS };
   loadTransport();
 }
@@ -197,6 +202,125 @@ async function forceRefresh() {
   await Promise.all([loadWeather(), loadTransport(), loadEphemeris()]);
   state.refreshing = false;
   renderStatus();
+}
+
+// ───────────────────────────── Télécommande ─────────────────────────────
+
+/** État de l'écran transmis au serveur, que le téléphone affiche (« Écran d'accueil · trains à 17:00 »). */
+function screenState() {
+  const t = state.transport;
+  const preview = state.peek && t?.slot?.preview;
+  return {
+    layout: t?.active ? 'commute' : 'ambient',
+    dimmed: document.body.classList.contains('is-dimmed') ? '1' : '0',
+    peek: preview ? t.slot.name : '',
+    slot: t?.active && !preview ? (t.slot?.name || '') : '',
+    hint: t && !t.active ? L.nextSlotText(t.next_slot, new Date(), tz()) : '',
+  };
+}
+
+/**
+ * Attend les commandes du téléphone (requête longue : le serveur répond dès qu'il y en a une).
+ * Chaque requête transmet l'état de l'écran ; s'il change, la requête en cours est relancée.
+ */
+async function listenRemote() {
+  const remote = state.remote;
+  if (remote.stopped) return;
+  const screen = screenState();
+  remote.reported = JSON.stringify(screen);
+  remote.controller = new AbortController();
+  const params = new URLSearchParams({ after: String(remote.last), ...screen });
+  let retry = 0;
+  try {
+    const data = await getJson(`api/screen/events?${params}`, { signal: remote.controller.signal });
+    if (!data.enabled) {
+      // Page ouverte ailleurs que sur le Pi : elle n'exécute pas les commandes.
+      remote.stopped = true;
+      return;
+    }
+    const replay = remote.last >= 0;
+    remote.last = data.last;
+    if (replay) for (const event of data.events) onRemoteEvent(event);
+  } catch (error) {
+    if (error.name !== 'AbortError') retry = REMOTE_RETRY_MS;
+  }
+  setTimeout(listenRemote, retry);
+}
+
+/** Appelé chaque seconde : relance l'écoute si l'état de l'écran a changé. */
+function reportScreen() {
+  const remote = state.remote;
+  if (remote.controller && JSON.stringify(screenState()) !== remote.reported) remote.controller.abort();
+}
+
+function onRemoteEvent(event) {
+  if (event.type === 'command') {
+    const text = runRemoteCommand(event.action, event.value);
+    if (text) showRemoteToast(event.by, text);
+  } else if (event.type === 'config') {
+    // Réglages modifiés (depuis un téléphone ou l'admin) : on les applique tout de suite.
+    applySavedSettings();
+    refreshAdmin();
+    showRemoteToast(event.by, event.text);
+  } else {
+    // « paired », « notice » : un téléphone vient d'être associé, le service redémarre…
+    refreshAdmin();
+    showRemoteToast(event.by, event.text);
+  }
+}
+
+/** Exécute une commande du téléphone ; renvoie le texte du message à afficher. */
+function runRemoteCommand(action, value) {
+  switch (action) {
+    case 'peek':
+      if (state.transport?.active) return '';
+      startPeek();
+      return state.peek ? `Trains ${state.peek.slot} · 30 s` : '';
+    case 'unpeek':
+      endPeek();
+      return 'Retour à l\'affichage normal';
+    case 'switch':
+      // Pendant une plage (ou un aperçu) : l'autre sens ; sinon, l'aperçu de la plage choisie.
+      if (state.transport?.active) switchDirection();
+      else startPeek();
+      return state.peek ? `Direction : ${state.peek.slot}` : '';
+    case 'dim':
+      if (value) {
+        state.manualDim = true;
+        state.wakeUntil = 0;
+      } else {
+        state.manualDim = false;
+        state.wakeUntil = Date.now() + REMOTE_WAKE_MS;
+      }
+      updateNight();
+      return value ? 'Écran assombri' : 'Écran rallumé';
+    case 'refresh':
+      forceRefresh();
+      return 'Données rafraîchies';
+    case 'reload':
+      window.location.reload();
+      return '';
+    default:
+      return '';
+  }
+}
+
+/** Petit message discret : qui a agi depuis son téléphone, et quoi. Rien pour l'écran lui-même. */
+function showRemoteToast(by, text) {
+  if (!by || !text) return;
+  const el = $('.js-remote-toast');
+  setHtml(el, `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/>
+    <path d="M10.5 18.5h3"/></svg><span><b>${esc(by)}</b><span>${esc(text)}</span></span>`);
+  el.classList.add('is-shown');
+  clearTimeout(state.remote.toastTimer);
+  state.remote.toastTimer = setTimeout(() => el.classList.remove('is-shown'), REMOTE_TOAST_MS);
+}
+
+/** Recharge la configuration et les données qui en dépendent (après un changement de réglage). */
+async function applySavedSettings() {
+  await loadConfig();
+  await Promise.all([loadTransport(), loadEphemeris()]);
+  updateNight();
 }
 
 // ───────────────────────────── Rendu ─────────────────────────────
@@ -706,11 +830,7 @@ function installInteractions() {
   });
   installLongPress();
   installAdmin({
-    onSaved: async () => {
-      await loadConfig();
-      await Promise.all([loadTransport(), loadEphemeris()]);
-      updateNight();
-    },
+    onSaved: applySavedSettings,
     onRestart: waitForRestart,
     onRefresh: forceRefresh,
   });
@@ -731,6 +851,7 @@ function tick() {
   renderHint();
   renderPeek();
   updateNight();
+  reportScreen();
   if (state.sheet?.type === 'line') renderSheet();
 
   // Basculer à l'heure exacte de début ou de fin de plage, sans attendre le prochain appel.
@@ -774,6 +895,7 @@ async function start() {
   setInterval(loadWeather, WEATHER_POLL_MS);
   setInterval(loadEphemeris, EPHEMERIS_POLL_MS);
   setInterval(loadConfig, CONFIG_POLL_MS);
+  listenRemote();
 }
 
 start();

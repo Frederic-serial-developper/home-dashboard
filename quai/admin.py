@@ -99,6 +99,30 @@ def apply_settings(config: Config, changes: Mapping[str, Any]) -> Tuple[Config, 
     return new, to_write
 
 
+def describe_changes(values: Mapping[str, Any]) -> str:
+    """Résumé lisible de réglages modifiés (« Mode nuit : début 23:30 »), pour l'écran."""
+    def one(key: str, value: Any) -> str:
+        if key == "night_mode.enabled":
+            return "Mode nuit activé" if value else "Mode nuit désactivé"
+        if key == "night_mode.start":
+            return f"Mode nuit : début {value}"
+        if key == "night_mode.end":
+            return f"Mode nuit : fin {value}"
+        if key == "general.show_seconds":
+            return "Secondes affichées" if value else "Secondes masquées"
+        if key == "traffic.only_delays":
+            return "Info trafic : retards et suppressions" if value else "Info trafic : tous les messages"
+        if key == "preview.slot":
+            return f"Bouton « Voir » : {value or 'prochaine plage'}"
+        if key == "schedule.weekdays_only":
+            return "Trains en semaine seulement" if value else "Trains tous les jours"
+        if key == "ephemeris.enabled":
+            return "Éphéméride affichée" if value else "Éphéméride masquée"
+        return key
+    texts = [one(k, v) for k, v in values.items()]
+    return texts[0] if len(texts) == 1 else f"{len(texts)} réglages modifiés"
+
+
 def _slot_name(config: Config, value: str) -> str:
     name = value.strip()
     if not name:
@@ -295,7 +319,7 @@ class AdminService:
                     raise SettingsError(f"Impossible d'écrire {self.config_path.name} : {exc.strerror or exc}") from exc
                 saved = True
             self.on_change(new)
-            return {**settings_of(new), "saved": saved}
+            return {**settings_of(new), "saved": saved, "changed": dict(values)}
 
     def restart(self) -> Dict[str, Any]:
         if self.on_restart is None:
