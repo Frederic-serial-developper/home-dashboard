@@ -6,6 +6,10 @@
 - Le filtrage (ligne, destination, départs passés) est refait à chaque
   requête, à partir des données en cache : les trains partis disparaissent
   même entre deux rafraîchissements.
+- « Prochains passages » ne publie pas les trains qui partent de leur terminus
+  (U à La Défense, N à Montparnasse). Quand une carte a moins de
+  :data:`MIN_DEPARTURES` départs, les départs Navitia (horaires prévus corrigés
+  du temps réel) sont demandés en complément, et retenus s'ils sont plus nombreux.
 """
 
 from __future__ import annotations
@@ -18,6 +22,8 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from .cache import CacheResult, TtlCache
 from .config import Config, LineConfig, PanelConfig
 from .http_client import FetchJson, HttpError, RateLimited, build_url
+from .navitia import departures_url as navitia_departures_url
+from .navitia import parse_departures as parse_navitia_departures
 from .schedule import ActiveSlot, find_active_slot, find_next_slot
 from .siri import Departure, SiriError, all_departures, filter_departures, summarize
 from .stops import StopNotFound, StopResolver
@@ -30,6 +36,8 @@ MSG_BAD_KEY = "Clé API PRIM refusée — voir config.toml"
 MSG_OFFLINE = "Connexion indisponible"
 MSG_QUOTA = "Quota API dépassé — rafraîchissements espacés"
 DETAIL_LIMIT = 8
+#: Départs montrés sur une carte : en dessous, Navitia est demandé en complément.
+MIN_DEPARTURES = 3
 
 
 def stop_monitoring_url(base_url: str, stop_area_id: str) -> str:
@@ -93,6 +101,8 @@ class TransportService:
             self._cache_kwargs["wait_s"] = refresh_wait_s
         self._departures: Dict[str, TtlCache[List[Departure]]] = {}
         self._traffic: Dict[str, TtlCache[Any]] = {}
+        #: Départs Navitia par (gare, ligne), demandés seulement quand « Prochains passages » n'en a pas assez.
+        self._navitia: Dict[Tuple[str, str], TtlCache[List[Departure]]] = {}
         self._warned: Set[Tuple[str, str]] = set()
         #: Plage terminée plus tôt (« tout le monde est rentré ») : nom et heure de fin prévue.
         self._ended: Optional[Tuple[str, datetime]] = None
@@ -194,7 +204,8 @@ class TransportService:
     def refresh(self) -> None:
         """Force le rechargement de toutes les sources au prochain accès."""
         with self._lock:
-            caches = list(self._departures.values()) + list(self._traffic.values())
+            caches = (list(self._departures.values()) + list(self._traffic.values())
+                      + list(self._navitia.values()))
         for cache in caches:
             cache.invalidate()
 
@@ -217,8 +228,10 @@ class TransportService:
         # Copies : une requête d'un autre thread peut ajouter une gare pendant le parcours.
         with self._lock:
             departures, traffic = list(self._departures.items()), list(self._traffic.items())
+            navitia = list(self._navitia.items())
         sources = {f"departures:{k}": describe(c) for k, c in departures}
         sources.update({f"traffic:{k}": describe(c) for k, c in traffic})
+        sources.update({f"navitia:{stop}:{line}": describe(c) for (stop, line), c in navitia})
         return sources
 
     # ───────────── Construction d'une carte ─────────────
@@ -261,7 +274,12 @@ class TransportService:
         if result.rate_limited:
             data["notice"] = MSG_QUOTA
         if result.value is None:
-            data["error"] = describe_error(result.error)
+            fallback = self._navitia_fallback(panel, line, stop_id, now)
+            if fallback is None or not fallback[0]:
+                data["error"] = describe_error(result.error)
+                return data
+            data.update(departures=[d.to_dict(self._config.tz) for d in fallback[0]],
+                        stale=fallback[1].stale, updated_at=self._iso(fallback[1].updated_at))
             return data
 
         parsed = filter_departures(
@@ -286,12 +304,37 @@ class TransportService:
                     "erroné : vérifiez avec « python3 -m quai --check »).",
                     line.id, line.line_ref, panel.station,
                 )
+        departures, source = parsed.departures, result
+        if len(departures) < MIN_DEPARTURES:
+            fallback = self._navitia_fallback(panel, line, stop_id, now)
+            if fallback is not None and len(fallback[0]) > len(departures):
+                departures, source = fallback
         data.update(
-            departures=[d.to_dict(self._config.tz) for d in parsed.departures],
-            stale=result.stale,
-            updated_at=datetime.fromtimestamp(result.updated_at, self._config.tz).isoformat(),
+            departures=[d.to_dict(self._config.tz) for d in departures],
+            stale=source.stale,
+            updated_at=self._iso(source.updated_at),
         )
         return data
+
+    def _iso(self, epoch: Optional[float]) -> Optional[str]:
+        return datetime.fromtimestamp(epoch, self._config.tz).isoformat() if epoch else None
+
+    def _navitia_fallback(self, panel: PanelConfig, line: LineConfig, stop_id: str,
+                          now: datetime) -> Optional[Tuple[List[Departure], CacheResult[List[Departure]]]]:
+        """Départs Navitia de la carte, filtrés comme les autres ; ``None`` si Navitia n'a rien donné."""
+        key = (stop_id, line.line_ref)
+        with self._lock:
+            cache = self._navitia.get(key)
+            if cache is None:
+                cache = self._navitia[key] = TtlCache(self._config.refresh.transport_s, **self._cache_kwargs)
+        result = cache.get(lambda: self._load_navitia(stop_id, line.line_ref))
+        if result.error is not None:
+            log.warning("Départs Navitia %s ligne %s : %s", panel.station, line.id, result.error)
+        if result.value is None:
+            return None
+        parsed = filter_departures(result.value, line_code=line.line_ref,
+                                   destination_match=panel.destination_match, now=now, limit=DETAIL_LIMIT)
+        return parsed.departures, result
 
     def _traffic_report(self, line: LineConfig, now: datetime) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -329,6 +372,10 @@ class TransportService:
     def _load_departures(self, stop_id: str) -> List[Departure]:
         payload = self._fetch(stop_monitoring_url(self._config.prim.base_url, stop_id), self._headers(), 8.0)
         return all_departures(payload)
+
+    def _load_navitia(self, stop_id: str, line_code: str) -> List[Departure]:
+        url = navitia_departures_url(self._config.prim.base_url, stop_id, line_code)
+        return parse_navitia_departures(self._fetch(url, self._headers(), 8.0), line_code)
 
 
 def check_report(config: Config, fetch: FetchJson, resolver: StopResolver, now: datetime) -> str:
@@ -376,4 +423,15 @@ def check_report(config: Config, fetch: FetchJson, resolver: StopResolver, now: 
                 flag = ""
             out.append(f"  [{slot_name}] ligne {line.id} vers {panel.direction} : "
                        f"{len(parsed.departures)} départ(s) retenu(s){flag}")
+            if len(parsed.departures) < MIN_DEPARTURES:
+                try:
+                    url = navitia_departures_url(config.prim.base_url, stop_id, line.line_ref)
+                    extra = filter_departures(
+                        parse_navitia_departures(fetch(url, {"apikey": config.prim.api_key}, 8.0), line.line_ref),
+                        line_code=line.line_ref, destination_match=panel.destination_match, now=now, limit=99)
+                    out.append(f"      complément Navitia : {len(extra.departures)} départ(s)"
+                               + (f", premier à {extra.departures[0].expected.astimezone(config.tz):%H:%M}"
+                                  if extra.departures else ""))
+                except (HttpError, ValueError) as exc:
+                    out.append(f"      complément Navitia indisponible ({exc})")
     return "\n".join(out)

@@ -169,6 +169,13 @@ Une carte par ligne, empilées verticalement.
 
 **Sources** :
 - Prochains passages : API PRIM d'Île-de-France Mobilités « Prochains passages — requête unitaire » (`stop-monitoring`), interrogée par zone d'arrêt (`STIF:StopArea:SP:<ZdAId>:`), comme l'exige IDFM pour les données SNCF depuis le 13/03/2025.
+- Complément aux terminus : « Prochains passages » ne publie les trains qui partent de leur terminus
+  (U à La Défense, N à Paris Montparnasse) qu'au dernier moment. Quand une carte retient moins de 3 départs
+  (ou si « Prochains passages » échoue), Quai demande les départs du calculateur IDFM (Navitia,
+  `/v2/navitia/stop_points/stop_point:IDFM:monomodalStopPlace:<ZdAId>/lines/line:IDFM:<code>/departures`,
+  `data_freshness=realtime`), filtrés de la même façon, et les garde s'ils sont plus nombreux. Horaires
+  prévus corrigés du temps réel quand il existe (statut `unknown` sinon) ; pas de voie. Même cache de 30 s,
+  par gare et par ligne ; `--check` affiche aussi ce complément.
 - Info trafic : API PRIM « Calculateur IDFM — Messages info trafic v2 » (`line_reports`).
   Par défaut (`[traffic] only_delays = true`), seuls les messages de **retard ou de suppression** sont gardés :
   effet `NO_SERVICE`, `REDUCED_SERVICE` ou `SIGNIFICANT_DELAYS`, ou, hors travaux (`cause` / `category`),
@@ -402,6 +409,7 @@ quai/
 │   ├── schedule.py            ← calcul de la plage horaire active
 │   ├── transport.py           ← service transports (départs + trafic)
 │   ├── siri.py                ← lecture des réponses « Prochains passages »
+│   ├── navitia.py             ← départs Navitia (complément aux gares terminus)
 │   ├── traffic.py             ← lecture des messages info trafic
 │   ├── weather.py             ← service météo + codes météo → libellés/icônes
 │   ├── ephemeris.py           ← éphéméride Wikipédia (faits du jour)

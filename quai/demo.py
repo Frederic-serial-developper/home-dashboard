@@ -198,6 +198,9 @@ def make_demo_fetch(now: Callable[[], datetime]):
         current = now()
         if "stop-monitoring" in url:
             return stop_monitoring(current)
+        if "navitia/stop_points" in url:
+            # Les départs de démo sont tous dans « Prochains passages » : rien à compléter.
+            return {"context": {"timezone": "Europe/Paris"}, "departures": []}
         if "line_reports" in url:
             code = "C01736" if "C01736" in url else "C01741"
             return line_reports(code, current)

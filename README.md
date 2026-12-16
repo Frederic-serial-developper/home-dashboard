@@ -69,6 +69,10 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
 - **Bouton ⌂ Terminer** : tout le monde est rentré, les trains ne servent plus. L'écran revient à
   l'accueil jusqu'à la fin prévue de la plage (« Trains Soir terminés plus tôt · Reprendre ») ; la plage
   suivante s'affiche normalement. Aussi depuis le téléphone (**Terminer les trains**).
+- **Gares terminus** (U à La Défense, N à Montparnasse) : « Prochains passages » n'y annonce les trains
+  qu'au dernier moment. Quand une carte y trouve moins de 3 départs, Quai demande aussi les départs du
+  calculateur IDFM (horaires prévus, corrigés du temps réel quand il existe) et les affiche s'ils sont
+  plus nombreux. La voie n'est alors pas connue.
 - Départs rafraîchis toutes les 30 s, info trafic toutes les 2 min, **uniquement pendant les plages horaires**
   (en dehors, aucun appel n'est fait).
 
@@ -256,7 +260,8 @@ Au démarrage, le bureau s'ouvre, puis Chromium affiche Quai en plein écran dè
 2. Dans *Mon compte* → *Mes jetons d'authentification*, générer un jeton.
 3. Le copier dans `api_key` de `config.toml`.
 
-Quai utilise deux API de PRIM : « Prochains passages (requête unitaire) » et « Messages info trafic v2 ».
+Quai utilise deux API de PRIM : « Prochains passages (requête unitaire) » et le calculateur IDFM
+(Navitia : « Messages info trafic v2 » et prochains départs).
 Si les cartes affichent « Clé API PRIM refusée », vérifiez dans votre compte PRIM que ces deux API sont
 accessibles avec votre jeton.
 
@@ -511,6 +516,7 @@ quai/            serveur Python (bibliothèque standard uniquement)
   config.py        lecture et validation de config.toml
   schedule.py      plage horaire active et prochaine plage
   siri.py          lecture des « Prochains passages » (SIRI) et filtrage
+  navitia.py       départs du calculateur IDFM (complément aux gares terminus)
   traffic.py       lecture des messages d'info trafic
   weather.py       météo Open-Meteo, codes météo → libellés et icônes
   ephemeris.py     éphéméride Wikipédia (faits marquants du jour)

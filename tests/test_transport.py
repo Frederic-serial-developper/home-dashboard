@@ -7,7 +7,7 @@ import threading
 import time
 import unittest
 
-from helpers import FakeClock, FakeFetch, fixed_now, load_fixture, make_config, paris
+from helpers import BASE_CONFIG, FakeClock, FakeFetch, fixed_now, load_fixture, make_config, paris
 
 from quai.http_client import HttpError, RateLimited
 from quai.stops import StopResolver
@@ -22,6 +22,7 @@ def routes():
         "stop-monitoring": load_fixture("stop_monitoring_la_verriere.json"),
         "line_reports": load_fixture("line_reports_n.json"),
         "zones-d-arrets": load_fixture("zones_d_arrets.json"),
+        "navitia/stop_points": load_fixture("navitia_departures_la_defense_u.json"),
     }
 
 
@@ -64,6 +65,87 @@ class BackgroundRefreshTest(unittest.TestCase):
         for cache in list(svc._departures.values()) + list(svc._traffic.values()):
             self.assertTrue(cache.wait_refresh(5))
         self.assertEqual(fetch.count("stop-monitoring"), 2)
+
+
+#: Soir du 16/12 : à La Défense, « Prochains passages » ne montre pas les U qui partent du terminus.
+EVENING = paris(2026, 12, 16, 17, 53)
+
+
+def evening_service(fetch=None):
+    """Cartes du soir avec leur zone d'arrêt, comme dans config.example.toml."""
+    slots = copy.deepcopy(BASE_CONFIG["slots"])
+    for panel, stop in zip(slots[1]["panels"], ("470549", "43238")):
+        panel["stop_area_id"] = stop
+    return service(EVENING, fetch=fetch, config=make_config(slots=slots))
+
+
+class NavitiaFallbackTest(unittest.TestCase):
+    """Moins de 3 départs dans « Prochains passages » : complément Navitia."""
+
+    def test_terminus_departures_from_navitia(self):
+        svc, fetch, _ = evening_service()
+        panel = svc.snapshot()["panels"][0]
+        self.assertEqual((panel["line"], panel["station"]), ("U", "La Défense"))
+        self.assertIsNone(panel["error"])
+        deps = panel["departures"]
+        self.assertEqual([d["expected"][11:16] for d in deps[:3]], ["17:59", "18:17", "18:29"])
+        self.assertEqual(deps[0]["status"], "unknown")  # horaire prévu, sans temps réel
+        self.assertEqual((deps[1]["status"], deps[1]["delay_min"], deps[1]["aimed"][11:16]), ("delayed", 3, "18:14"))
+        self.assertEqual((deps[0]["destination"], deps[0]["mission"]), ("La Verrière", "VERI"))
+        self.assertIsNotNone(panel["updated_at"])
+        self.assertIn("C01741", next(url for url, _ in fetch.calls if "navitia/stop_points" in url))
+
+    def test_not_called_when_enough_departures(self):
+        svc, fetch, _ = service()
+        self.assertTrue(all(len(p["departures"]) >= 3 for p in svc.snapshot()["panels"]))
+        self.assertEqual(fetch.count("navitia/stop_points"), 0)
+
+    def test_kept_only_if_more_departures(self):
+        # Le matin, Navitia ne renvoie que des trains vers La Verrière : rien pour « Defense ».
+        data = routes()
+        data["stop-monitoring"] = {"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": [
+            {"MonitoredStopVisit": []}]}}}
+        svc, fetch, _ = service(fetch=FakeFetch(data))
+        panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["departures"], [])
+        self.assertIsNone(panel["error"])
+        self.assertEqual(fetch.count("navitia/stop_points"), 2)
+
+    def test_stop_monitoring_down(self):
+        data = routes()
+        data["stop-monitoring"] = HttpError("HTTP 503", status=503)
+        svc, _, _ = evening_service(FakeFetch(data))
+        panel = svc.snapshot()["panels"][0]
+        self.assertIsNone(panel["error"])
+        self.assertEqual(len(panel["departures"]), 6)
+
+    def test_both_down(self):
+        data = routes()
+        data["stop-monitoring"] = HttpError("HTTP 503", status=503)
+        data["navitia/stop_points"] = HttpError("HTTP 503", status=503)
+        svc, _, _ = evening_service(FakeFetch(data))
+        with self.assertLogs("quai.transport", "WARNING"):
+            panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["error"], "Service PRIM indisponible (HTTP 503)")
+
+    def test_navitia_error_leaves_card_unchanged(self):
+        data = routes()
+        data["navitia/stop_points"] = {"unexpected": True}
+        svc, _, _ = evening_service(FakeFetch(data))
+        with self.assertLogs("quai.transport", "WARNING"):
+            panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["departures"], [])
+        self.assertIsNone(panel["error"])
+
+    def test_cached_and_in_health(self):
+        svc, fetch, clock = evening_service()
+        svc.snapshot()
+        svc.snapshot()
+        calls = fetch.count("navitia/stop_points")
+        clock.advance(31)
+        svc.snapshot()
+        self.assertEqual(fetch.count("navitia/stop_points"), calls * 2)
+        self.assertTrue(any(k.startswith("navitia:") for k in svc.health()))
 
 
 class LineWarningTest(unittest.TestCase):

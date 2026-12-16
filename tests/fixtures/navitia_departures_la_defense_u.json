@@ -1,0 +1,158 @@
+{
+ "context": {
+  "current_datetime": "20261216T175400",
+  "timezone": "Europe/Paris"
+ },
+ "departures": [
+  {
+   "display_informations": {
+    "commercial_mode": "Train Transilien",
+    "direction": "La Verrière (La Verrière)",
+    "label": "U",
+    "code": "U",
+    "headsign": "VERI",
+    "trip_short_name": "165347"
+   },
+   "stop_date_time": {
+    "departure_date_time": "20261216T175900",
+    "base_departure_date_time": "20261216T175900",
+    "data_freshness": "base_schedule"
+   },
+   "links": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01741"
+    },
+    {
+     "type": "vehicle_journey",
+     "id": "vehicle_journey:IDFM:TN:SNCF:029eb7a1-b58a-4794-ae06-d02cc655a159"
+    }
+   ]
+  },
+  {
+   "display_informations": {
+    "commercial_mode": "Train Transilien",
+    "direction": "La Verrière (La Verrière)",
+    "label": "U",
+    "code": "U",
+    "headsign": "VERI",
+    "trip_short_name": "165349"
+   },
+   "stop_date_time": {
+    "departure_date_time": "20261216T181700",
+    "base_departure_date_time": "20261216T181400",
+    "data_freshness": "realtime"
+   },
+   "links": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01741"
+    },
+    {
+     "type": "vehicle_journey",
+     "id": "vehicle_journey:IDFM:TN:SNCF:4be1a704-7686-4cb2-aa9f-363a80a23bf8"
+    }
+   ]
+  },
+  {
+   "display_informations": {
+    "commercial_mode": "Train Transilien",
+    "direction": "La Verrière (La Verrière)",
+    "label": "U",
+    "code": "U",
+    "headsign": "VERI",
+    "trip_short_name": "165351"
+   },
+   "stop_date_time": {
+    "departure_date_time": "20261216T182900",
+    "base_departure_date_time": "20261216T182900",
+    "data_freshness": "base_schedule"
+   },
+   "links": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01741"
+    },
+    {
+     "type": "vehicle_journey",
+     "id": "vehicle_journey:IDFM:TN:SNCF:db77c2e8-6baf-44e1-b605-00dfa15cfeae"
+    }
+   ]
+  },
+  {
+   "display_informations": {
+    "commercial_mode": "Train Transilien",
+    "direction": "La Verrière (La Verrière)",
+    "label": "U",
+    "code": "U",
+    "headsign": "VERI",
+    "trip_short_name": "165353"
+   },
+   "stop_date_time": {
+    "departure_date_time": "20261216T184400",
+    "base_departure_date_time": "20261216T184400",
+    "data_freshness": "base_schedule"
+   },
+   "links": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01741"
+    },
+    {
+     "type": "vehicle_journey",
+     "id": "vehicle_journey:IDFM:TN:SNCF:62c24c02-a939-4bef-a9c3-e4a152c33b20"
+    }
+   ]
+  },
+  {
+   "display_informations": {
+    "commercial_mode": "Train Transilien",
+    "direction": "La Verrière (La Verrière)",
+    "label": "U",
+    "code": "U",
+    "headsign": "VERI",
+    "trip_short_name": "165355"
+   },
+   "stop_date_time": {
+    "departure_date_time": "20261216T185900",
+    "base_departure_date_time": "20261216T185900",
+    "data_freshness": "base_schedule"
+   },
+   "links": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01741"
+    },
+    {
+     "type": "vehicle_journey",
+     "id": "vehicle_journey:IDFM:TN:SNCF:666d8bdd-1d4c-4248-818a-6e210cb4b1f3"
+    }
+   ]
+  },
+  {
+   "display_informations": {
+    "commercial_mode": "Train Transilien",
+    "direction": "La Verrière (La Verrière)",
+    "label": "U",
+    "code": "U",
+    "headsign": "VERI",
+    "trip_short_name": "165357"
+   },
+   "stop_date_time": {
+    "departure_date_time": "20261216T191400",
+    "base_departure_date_time": "20261216T191400",
+    "data_freshness": "base_schedule"
+   },
+   "links": [
+    {
+     "type": "line",
+     "id": "line:IDFM:C01741"
+    },
+    {
+     "type": "vehicle_journey",
+     "id": "vehicle_journey:IDFM:TN:SNCF:21dc7a86-1434-46d5-8db9-cba4626f19ee"
+    }
+   ]
+  }
+ ]
+}
