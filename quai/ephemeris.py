@@ -125,13 +125,16 @@ class EphemerisService:
         """Force un rechargement au prochain accès."""
         self._cache.invalidate()
 
-    def snapshot(self) -> Dict[str, Any]:
-        """Données pour ``GET /api/ephemeris``."""
+    def snapshot(self, ahead_s: float = 0.0) -> Dict[str, Any]:
+        """Données pour ``GET /api/ephemeris``.
+
+        :param ahead_s: rechargement anticipé (préchargement, voir :class:`~quai.cache.TtlCache`).
+        """
         if not self._config.ephemeris.enabled:
             return {"enabled": False, "date": None, "events": [], "error": None}
         today = self._now().date()
         result = self._cache_for(today).get(
-            lambda: parse_events(self._fetch(ephemeris_url(today), {}, 10.0)))
+            lambda: parse_events(self._fetch(ephemeris_url(today), {}, 10.0)), ahead_s)
         return {
             "enabled": True,
             "date": today.isoformat(),

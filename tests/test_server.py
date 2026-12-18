@@ -612,6 +612,24 @@ class RefreshThrottleTest(unittest.TestCase):
         self.assertEqual(self.count, 2)
 
 
+class PrefetchActivityTest(unittest.TestCase):
+    """Le préchargement continue tant que des données sont demandées, et seulement alors."""
+
+    def test_data_requests_keep_prefetch_alive(self):
+        from helpers import FakeClock
+        from quai.prefetch import Prefetcher
+        clock = FakeClock()
+        app = build_app(paris(2026, 12, 9, 7, 38))
+        app.prefetcher = Prefetcher([], idle_s=180, clock=clock)
+        for path, keeps in (("/api/transport", True), ("/api/weather", True), ("/api/ephemeris", True),
+                            ("/api/transport?slot=Soir", True), ("/api/health", False), ("/api/config", False)):
+            clock.advance(181)
+            self.assertFalse(app.prefetcher.active)
+            status, _, _ = app.handle("GET", path)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(app.prefetcher.active, keeps, path)
+
+
 class StaticCacheTest(unittest.TestCase):
     def test_etag_and_not_modified(self):
         app = build_app(paris(2026, 12, 9, 7, 38))

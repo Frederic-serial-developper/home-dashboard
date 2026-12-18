@@ -27,6 +27,7 @@ from .admin import AdminService, SettingsError, describe_changes, settings_of, s
 from .config import Config
 from .ephemeris import EphemerisService
 from .phones import PairingError, Phone, PhoneRegistry
+from .prefetch import Prefetcher
 from .remote import RemoteError, RemoteHub, events_after
 from .transport import TransportService
 from .updater import UpdateError
@@ -71,6 +72,9 @@ ADMIN_POSTS = ("/api/admin/settings", "/api/admin/restart", "/api/admin/close-ki
 #: Routes réservées à l'écran du Pi, même pour un téléphone associé.
 SCREEN_ONLY = ("/api/admin/close-kiosk", "/api/admin/pair/start", "/api/admin/pair/cancel",
                "/api/admin/phones/revoke")
+
+#: Routes de données : tant qu'elles sont demandées, le préchargement continue (quai.prefetch).
+DATA_ROUTES = ("/api/weather", "/api/transport", "/api/ephemeris")
 
 #: Qui fait la requête : l'écran du Pi lui-même, un téléphone associé, ou un autre appareil.
 ROLE_SCREEN, ROLE_PHONE, ROLE_VIEWER = "screen", "phone", "viewer"
@@ -138,6 +142,8 @@ class QuaiApp:
     ephemeris: Optional[EphemerisService] = None
     phones: PhoneRegistry = field(default_factory=lambda: PhoneRegistry(None))
     remote: RemoteHub = field(default_factory=RemoteHub)
+    #: Préchargement des sources ; prévenu de chaque requête de données (voir quai.prefetch).
+    prefetcher: Optional[Prefetcher] = None
     started_at: float = field(default_factory=time.time)
     #: Horloge du délai entre deux rechargements forcés (remplaçable dans les tests).
     refresh_clock: Callable[[], float] = time.monotonic
@@ -209,6 +215,8 @@ class QuaiApp:
             handler = routes.get(("GET" if method == "HEAD" else method, path))
             if handler is None:
                 return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
+            if self.prefetcher is not None and path in DATA_ROUTES:
+                self.prefetcher.touch()
             try:
                 return _json(handler())
             except Exception:  # noqa: BLE001 - une route ne doit jamais faire tomber le serveur

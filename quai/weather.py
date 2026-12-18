@@ -219,9 +219,12 @@ class WeatherService:
         """Force un rechargement au prochain accès."""
         self._cache.invalidate()
 
-    def snapshot(self) -> Dict[str, Any]:
-        """Données pour ``GET /api/weather``."""
-        result = self._cache.get(self._load)
+    def snapshot(self, ahead_s: float = 0.0) -> Dict[str, Any]:
+        """Données pour ``GET /api/weather``.
+
+        :param ahead_s: rechargement anticipé (préchargement, voir :class:`~quai.cache.TtlCache`).
+        """
+        result = self._cache.get(self._load, ahead_s)
         tz = self._config.tz
         if result.value is None:
             return {"updated_at": None, "stale": False, "error": describe_error(result.error),

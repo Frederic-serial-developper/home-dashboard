@@ -42,6 +42,7 @@ from .ephemeris import EphemerisService
 from .demo import DEMO_API_KEY, make_demo_fetch
 from .http_client import HttpError, fetch_json, mask_secret
 from .phones import PhoneRegistry
+from .prefetch import Prefetcher
 from .schedule import FORCE_NONE, find_active_slot
 from .server import QuaiApp, create_server
 from .stops import StopResolver, search_stop_areas
@@ -156,6 +157,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"Impossible d'écouter sur {config.general.host}:{config.general.port} : {exc}", file=sys.stderr)
         return 1
 
+    # Les sources sont rechargées en arrière-plan, un peu avant d'expirer : les requêtes de
+    # l'écran trouvent des données fraîches sans attendre le réseau.
+    tasks = [lambda ahead: app.weather.snapshot(ahead), lambda ahead: app.transport.snapshot(ahead_s=ahead)]
+    if app.ephemeris is not None:
+        tasks.append(lambda ahead: app.ephemeris.snapshot(ahead))
+    app.prefetcher = Prefetcher(tasks)
+
     restart = threading.Event()
 
     def request_restart() -> None:
@@ -181,11 +189,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         log.info("Plage forcée : %s", args.force_slot)
     if not args.demo:
         _confirm_update_later(UPDATE_STATE_FILE)
+    app.prefetcher.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         log.info("Arrêt demandé")
     finally:
+        app.prefetcher.stop(timeout=1.0)
         server.server_close()
     if restart.is_set():
         _restart_process(argv)

@@ -227,6 +227,41 @@ class LineWarningTest(unittest.TestCase):
         self.assertEqual(len(warnings()), 1, "signalé de nouveau quand il revient")
 
 
+class ParallelAndPrefetchTest(unittest.TestCase):
+    def test_panels_built_in_parallel(self):
+        # Deux gares différentes, chacune lente : la réponse attend la plus lente, pas la somme.
+        data = routes()
+        payload = data["stop-monitoring"]
+
+        def slow():
+            time.sleep(0.5)
+            return payload
+        data["stop-monitoring"] = slow
+        slots = copy.deepcopy(BASE_CONFIG["slots"])
+        slots[0]["panels"][1]["stop_area_id"] = "43238"
+        svc, fetch, _ = service(fetch=FakeFetch(data), config=make_config(slots=slots))
+        started = time.monotonic()
+        panels = svc.snapshot()["panels"]
+        self.assertLess(time.monotonic() - started, 0.9)
+        self.assertEqual([p["line"] for p in panels], ["U", "N"], "ordre des cartes conservé")
+        self.assertEqual(fetch.count("stop-monitoring"), 2)
+
+    def test_prefetch_refreshes_before_expiry(self):
+        svc, fetch, clock = service()
+        svc.snapshot()
+        clock.advance(26)
+        svc.snapshot(ahead_s=5)  # préchargement : rechargé 4 s avant l'expiration
+        self.assertEqual(fetch.count("stop-monitoring"), 2)
+        clock.advance(5)
+        svc.snapshot()  # la requête de l'écran trouve une donnée fraîche
+        self.assertEqual(fetch.count("stop-monitoring"), 2)
+
+    def test_prefetch_outside_slot_makes_no_call(self):
+        svc, fetch, _ = service(AFTERNOON)
+        svc.snapshot(ahead_s=5)
+        self.assertEqual(fetch.calls, [])
+
+
 class TrafficReportCacheTest(unittest.TestCase):
     """L'état du trafic n'est recalculé que si la réponse, la minute ou le filtre change."""
 

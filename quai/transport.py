@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -40,6 +41,8 @@ MSG_BAD_KEY = "Clé API PRIM refusée — voir config.toml"
 MSG_OFFLINE = "Connexion indisponible"
 MSG_QUOTA = "Quota API dépassé — rafraîchissements espacés"
 DETAIL_LIMIT = 8
+#: Cartes construites en même temps (chacune attend ses propres sources).
+PANEL_WORKERS = 4
 #: Départs montrés sur une carte : en dessous, Navitia est demandé en complément.
 MIN_DEPARTURES = 3
 
@@ -117,8 +120,10 @@ class TransportService:
         self._state_file = state_file
         #: Plage terminée plus tôt (« tout le monde est rentré ») : nom et heure de fin prévue.
         self._ended: Optional[Tuple[str, datetime]] = self._read_ended()
-        #: Protège ``_ended`` et la création des caches : les requêtes arrivent de plusieurs threads.
+        #: Protège ``_ended``, ``_warned`` et la création des caches : les requêtes arrivent de
+        #: plusieurs threads, et les cartes d'une même réponse sont construites en parallèle.
         self._lock = threading.Lock()
+        self._pool: Optional[ThreadPoolExecutor] = None
 
     # ───────────── Fin anticipée de la plage ─────────────
 
@@ -194,12 +199,14 @@ class TransportService:
 
     # ───────────── Réponse principale ─────────────
 
-    def snapshot(self, preview: Optional[str] = None) -> Dict[str, Any]:
+    def snapshot(self, preview: Optional[str] = None, ahead_s: float = 0.0) -> Dict[str, Any]:
         """Données pour ``GET /api/transport``.
 
         :param preview: nom d'une plage à afficher à la place de la plage
             active, ou hors plage (aperçu ou changement de direction demandé
             depuis l'écran, ``?slot=Soir``). Un nom inconnu est ignoré.
+        :param ahead_s: rechargement anticipé des sources (préchargement, voir
+            :class:`~quai.cache.TtlCache`). Hors plage, aucun appel n'est fait.
         """
         now = self._now()
         weekdays_only = self._config.schedule.weekdays_only
@@ -237,9 +244,19 @@ class TransportService:
                      "ends_at_iso": active.ends_at.isoformat(), "forced": active.forced and not is_preview,
                      "preview": is_preview},
             "next_slot": None,
-            "panels": [self._panel(panel, now) for panel in active.slot.panels],
+            "panels": self._panels(active.slot.panels, now, ahead_s),
             "ended": ended_info,
         }
+
+    def _panels(self, panels: Tuple[PanelConfig, ...], now: datetime, ahead_s: float) -> List[Dict[str, Any]]:
+        """Construit les cartes en parallèle : la réponse attend la carte la plus lente, pas leur somme."""
+        if len(panels) < 2:
+            return [self._panel(panel, now, ahead_s) for panel in panels]
+        with self._lock:
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(PANEL_WORKERS, thread_name_prefix="quai-panel")
+            pool = self._pool
+        return list(pool.map(lambda panel: self._panel(panel, now, ahead_s), panels))
 
     def refresh(self) -> None:
         """Force le rechargement de toutes les sources au prochain accès."""
@@ -276,7 +293,7 @@ class TransportService:
 
     # ───────────── Construction d'une carte ─────────────
 
-    def _panel(self, panel: PanelConfig, now: datetime) -> Dict[str, Any]:
+    def _panel(self, panel: PanelConfig, now: datetime, ahead_s: float = 0.0) -> Dict[str, Any]:
         line = self._config.lines[panel.line]
         data: Dict[str, Any] = {
             "line": line.id,
@@ -296,7 +313,7 @@ class TransportService:
             data["error"] = MSG_NO_KEY
             return data
 
-        data["traffic"] = self._traffic_report(line, now)
+        data["traffic"] = self._traffic_report(line, now, ahead_s)
 
         try:
             stop_id = self._resolver.resolve(panel.station, panel.stop_area_id)
@@ -309,14 +326,14 @@ class TransportService:
             return data
 
         cache = self._departures_cache(stop_id, f"Départs {panel.station} ({stop_id})")
-        result = cache.get(lambda: self._load_departures(stop_id))
+        result = cache.get(lambda: self._load_departures(stop_id), ahead_s)
         if result.rate_limited:
             data["notice"] = MSG_QUOTA
         # Quota dépassé : Navitia passe par la même clé PRIM, l'appeler aggraverait le dépassement ;
         # seuls ses départs déjà en cache servent.
         offline = result.rate_limited
         if result.value is None:
-            fallback = self._navitia_fallback(panel, line, stop_id, now, cached_only=offline)
+            fallback = self._navitia_fallback(panel, line, stop_id, now, cached_only=offline, ahead_s=ahead_s)
             if fallback is None or not fallback[0]:
                 data["error"] = describe_error(result.error)
                 return data
@@ -332,11 +349,15 @@ class TransportService:
             limit=DETAIL_LIMIT,
         )
         warn_key = (stop_id, line.line_ref)
-        if parsed.line_filter_applied and parsed.line_seen:
-            # Problème résolu : s'il revient, le journal le signalera de nouveau.
-            self._warned.discard(warn_key)
-        elif warn_key not in self._warned:
-            self._warned.add(warn_key)
+        with self._lock:
+            if parsed.line_filter_applied and parsed.line_seen:
+                # Problème résolu : s'il revient, le journal le signalera de nouveau.
+                self._warned.discard(warn_key)
+                warn = False
+            else:
+                warn = warn_key not in self._warned
+                self._warned.add(warn_key)
+        if warn:
             if not parsed.line_filter_applied:
                 log.warning("Aucun code de ligne dans la réponse pour %s : filtre par destination seul.",
                             panel.station)
@@ -348,7 +369,7 @@ class TransportService:
                 )
         departures, sources = parsed.departures, [result]
         if len(departures) < MIN_DEPARTURES:
-            fallback = self._navitia_fallback(panel, line, stop_id, now, cached_only=offline)
+            fallback = self._navitia_fallback(panel, line, stop_id, now, cached_only=offline, ahead_s=ahead_s)
             if fallback is not None:
                 merged = merge_departures(departures, fallback[0], DETAIL_LIMIT)
                 if len(merged) > len(departures):
@@ -366,7 +387,7 @@ class TransportService:
         return datetime.fromtimestamp(epoch, self._config.tz).isoformat() if epoch else None
 
     def _navitia_fallback(self, panel: PanelConfig, line: LineConfig, stop_id: str, now: datetime,
-                          cached_only: bool = False,
+                          cached_only: bool = False, ahead_s: float = 0.0,
                           ) -> Optional[Tuple[List[Departure], CacheResult[List[Departure]]]]:
         """Départs Navitia de la carte, filtrés comme les autres ; ``None`` si Navitia n'a rien donné.
 
@@ -384,14 +405,14 @@ class TransportService:
         if cached_only:
             result = cache.peek()
         else:
-            result = cache.get(lambda: self._load_navitia(stop_id, line.line_ref))
+            result = cache.get(lambda: self._load_navitia(stop_id, line.line_ref), ahead_s)
         if result.value is None:
             return None
         parsed = filter_departures(result.value, line_code=line.line_ref,
                                    destination_match=panel.destination_match, now=now, limit=DETAIL_LIMIT)
         return parsed.departures, result
 
-    def _traffic_report(self, line: LineConfig, now: datetime) -> Optional[Dict[str, Any]]:
+    def _traffic_report(self, line: LineConfig, now: datetime, ahead_s: float = 0.0) -> Optional[Dict[str, Any]]:
         with self._lock:
             cache = self._traffic.get(line.line_ref)
             if cache is None:
@@ -405,7 +426,7 @@ class TransportService:
             parse_line_reports(payload, now)  # valide la réponse avant de la garder
             return payload
 
-        result: CacheResult[Any] = cache.get(load)
+        result: CacheResult[Any] = cache.get(load, ahead_s)
         if result.value is None:
             return None
         payload, only_delays = result.value, self._config.traffic.only_delays

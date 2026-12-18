@@ -92,11 +92,17 @@ class TtlCache(Generic[T]):
         """État courant, sans aucun appel."""
         return CacheResult(self._value, self._updated_at, self._error, self._backoff_s > 0)
 
-    def get(self, loader: Callable[[], T]) -> CacheResult[T]:
-        """Renvoie la valeur en cache, en appelant ``loader`` si elle a expiré."""
+    def get(self, loader: Callable[[], T], ahead_s: float = 0.0) -> CacheResult[T]:
+        """Renvoie la valeur en cache, en appelant ``loader`` si elle a expiré.
+
+        :param ahead_s: recharge dès ``ahead_s`` secondes avant l'expiration (préchargement :
+            les requêtes suivantes trouvent une valeur fraîche sans attendre). Sans effet
+            après un échec : l'attente avant un nouvel essai (ou un espacement 429) est gardée.
+        """
         with self._lock:
             now = self._clock()
-            if now < self._next_attempt:
+            early = ahead_s if self._error is None else 0.0
+            if now < self._next_attempt - early:
                 return self.peek()
             if self.wait_s is None or self._value is None:
                 self._store(now, *self._call(loader))

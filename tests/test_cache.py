@@ -198,6 +198,35 @@ class BackgroundRefreshTest(unittest.TestCase):
 
 
 
+class AheadTest(unittest.TestCase):
+    """Préchargement : rechargement un peu avant l'expiration, jamais pendant une panne."""
+
+    def setUp(self):
+        self.clock = FakeClock()
+        self.cache = TtlCache(30, retry_s=10, clock=self.clock)
+        self.loader = Loader()
+
+    def test_reloads_ahead_of_expiry(self):
+        self.cache.get(self.loader)
+        self.clock.advance(24)
+        self.assertEqual(self.cache.get(self.loader, ahead_s=5).value, 1, "trop tôt")
+        self.clock.advance(2)
+        self.assertEqual(self.cache.get(self.loader, ahead_s=5).value, 2)
+        self.clock.advance(5)  # l'ancienne valeur aurait expiré ici : la nouvelle sert sans appel
+        self.assertEqual(self.cache.get(self.loader).value, 2)
+        self.assertEqual(self.loader.calls, 2)
+
+    def test_no_advance_after_a_failure_or_429(self):
+        for error in (HttpError("x"), RateLimited("429")):
+            cache = TtlCache(30, retry_s=10, clock=self.clock)
+            loader = Loader()
+            loader.error = error
+            cache.get(loader)
+            self.clock.advance(6)
+            cache.get(loader, ahead_s=5)
+            self.assertEqual(loader.calls, 1, type(error).__name__)
+
+
 class ErrorLogTest(unittest.TestCase):
     """Une panne est journalisée quand elle commence ou change, pas à chaque appel."""
 

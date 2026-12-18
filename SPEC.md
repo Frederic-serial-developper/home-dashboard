@@ -589,6 +589,14 @@ affiché dans l'admin). `./deploy/update.sh` retire le bandeau et l'annonce du r
 | Identifiant de gare | 30 jours (fichier `.cache/stops.json`) | 15 s | Message d'erreur sur la carte (ou identifiant connu conservé) |
 
 - Un verrou empêche que plusieurs requêtes simultanées déclenchent plusieurs appels identiques.
+- Préchargement (`quai/prefetch.py`) : toutes les 5 s, un thread recharge chaque source dont la donnée
+  expire dans moins de 5 s (mêmes règles que les requêtes : aucun appel aux trains hors plage). Les
+  requêtes de l'écran trouvent donc une donnée fraîche en mémoire, sans attendre le réseau. Il tourne
+  au démarrage puis tant que des données sont demandées (`/api/weather`, `/api/transport`,
+  `/api/ephemeris`) depuis moins de 3 min : affichage fermé, il s'arrête et ne consomme rien.
+- Les cartes d'une réponse `/api/transport` sont construites en parallèle (la réponse attend la plus
+  lente, pas leur somme).
+- Une panne est journalisée quand elle commence ou change, puis à son retour, et non à chaque requête.
 - Consommation estimée de l'API PRIM : 2 gares × 2 appels/min × 8 h de plages = ~2 000 appels/jour, très en dessous du quota gratuit.
 
 ### 5.6 Identification des gares
