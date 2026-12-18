@@ -3,4 +3,4 @@
 Le paquet ne dépend que de la bibliothèque standard de Python (3.11 ou plus).
 """
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

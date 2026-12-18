@@ -506,6 +506,15 @@ ignoré hors tests de déploiement.
 Les tests JavaScript se lancent avec le motif entre guillemets : `node --test tests_js/` (dossier
 seul) échoue sous Node 24.
 
+### Versions et tags
+**Chaque tag change le numéro de version.** Avant de poser un tag, mettre à jour `__version__`
+dans `quai/__init__.py` (seul endroit où il est écrit : serveur, `--version`, `/api/config` et
+`User-Agent` le lisent) et le committer ; le tag est posé sur ce commit. Numérotation
+`MAJEUR.MINEUR.CORRECTIF` : correctifs seuls → `1.1.1`, nouveautés → `1.2.0`, changement qui
+demande une intervention sur le Pi (configuration, `deploy/`) → `2.0.0`. Le tag porte le numéro
+(`v1.2.0`) ; un repère supplémentaire (`avant-relecture-…`) reste possible, mais accompagné du
+changement de version.
+
 ### Captures d'écran automatiques
 ```bash
 node tools/screenshots.mjs                    # résultat dans screenshots/
