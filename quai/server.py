@@ -65,19 +65,43 @@ REFRESH_MIN_INTERVAL_S = 10.0
 FORWARD_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP")
 
 
-#: Routes ``POST`` de l'admin (toutes en JSON).
-ADMIN_POSTS = ("/api/admin/settings", "/api/admin/restart", "/api/admin/close-kiosk",
-               "/api/admin/update/check", "/api/admin/update/install", "/api/admin/remote",
-               "/api/admin/pair/start", "/api/admin/pair/cancel", "/api/admin/phones/revoke")
-#: Routes réservées à l'écran du Pi, même pour un téléphone associé.
-SCREEN_ONLY = ("/api/admin/close-kiosk", "/api/admin/pair/start", "/api/admin/pair/cancel",
-               "/api/admin/phones/revoke")
+#: Qui fait la requête : l'écran du Pi lui-même, un téléphone associé, ou un autre appareil.
+ROLE_SCREEN, ROLE_PHONE, ROLE_VIEWER = "screen", "phone", "viewer"
+
+#: Actions de l'admin, toutes en ``POST`` avec un corps JSON : chemin → (méthode de
+#: :class:`QuaiApp`, rôle minimal). ``ROLE_PHONE`` : un téléphone associé ou l'écran ;
+#: ``ROLE_SCREEN`` : l'écran du Pi seulement. Un autre appareil (``ROLE_VIEWER``) ne fait
+#: que consulter ``GET /api/admin``. Toute la politique d'accès de l'admin tient ici.
+ADMIN_ACTIONS: Dict[str, Tuple[str, str]] = {
+    "/api/admin/settings": ("_admin_settings", ROLE_PHONE),
+    "/api/admin/restart": ("_admin_restart", ROLE_PHONE),
+    "/api/admin/update/check": ("_admin_update_check", ROLE_PHONE),
+    "/api/admin/update/install": ("_admin_update_install", ROLE_PHONE),
+    "/api/admin/remote": ("_admin_remote", ROLE_PHONE),
+    "/api/admin/close-kiosk": ("_admin_close_kiosk", ROLE_SCREEN),
+    "/api/admin/pair/start": ("_admin_pair_start", ROLE_SCREEN),
+    "/api/admin/pair/cancel": ("_admin_pair_cancel", ROLE_SCREEN),
+    "/api/admin/phones/revoke": ("_admin_revoke", ROLE_SCREEN),
+}
+#: Routes ``POST`` de l'admin, et celles réservées à l'écran du Pi (déduites de :data:`ADMIN_ACTIONS`).
+ADMIN_POSTS = tuple(ADMIN_ACTIONS)
+SCREEN_ONLY = tuple(path for path, (_, minimum) in ADMIN_ACTIONS.items() if minimum == ROLE_SCREEN)
+
+#: Autres routes de l'API : (méthode, chemin) → méthode de :class:`QuaiApp`, qui reçoit la
+#: :class:`Request` et renvoie la réponse. ``HEAD`` suit la route ``GET``.
+API_ROUTES: Dict[Tuple[str, str], str] = {
+    ("GET", "/api/config"): "_route_config",
+    ("GET", "/api/weather"): "_route_weather",
+    ("GET", "/api/ephemeris"): "_route_ephemeris",
+    ("GET", "/api/transport"): "_route_transport",
+    ("GET", "/api/health"): "_route_health",
+    ("POST", "/api/refresh"): "_route_refresh",
+    ("GET", "/api/screen/events"): "_route_screen_events",
+    ("POST", "/api/phone/pair"): "_route_pair_phone",
+}
 
 #: Routes de données : tant qu'elles sont demandées, le préchargement continue (quai.prefetch).
 DATA_ROUTES = ("/api/weather", "/api/transport", "/api/ephemeris")
-
-#: Qui fait la requête : l'écran du Pi lui-même, un téléphone associé, ou un autre appareil.
-ROLE_SCREEN, ROLE_PHONE, ROLE_VIEWER = "screen", "phone", "viewer"
 
 MSG_LOCAL_ONLY = "Modification possible seulement depuis l'écran du Pi ou un téléphone associé"
 MSG_SCREEN_ONLY = "Possible seulement depuis l'écran du Pi"
@@ -127,6 +151,34 @@ def host_allowed(host_header: str, extra: Tuple[str, ...] = (), hostname: Option
     machine = (hostname if hostname is not None else socket.gethostname()).lower().removesuffix(".local")
     known = {"localhost", machine, f"{machine}.local", *extra}
     return name in known or name.endswith(".localhost")
+
+
+@dataclass(frozen=True)
+class Request:
+    """Une requête déjà découpée, transmise aux routes."""
+
+    method: str
+    path: str
+    query: str
+    body: bytes
+    content_type: str
+    #: Vrai si elle vient de l'écran du Pi lui-même (adresse locale, sans proxy).
+    local: bool
+
+    def param(self, name: str) -> str:
+        """Première valeur d'un paramètre de l'adresse (``?slot=Soir``), vide s'il est absent."""
+        return (parse_qs(self.query).get(name) or [""])[0]
+
+
+def _json_object(body: bytes) -> Dict[str, Any]:
+    """Corps JSON d'une requête : un objet (vide si le corps l'est).
+
+    :raises ValueError: pas du JSON, ou pas un objet. :raises UnicodeDecodeError: pas de l'UTF-8.
+    """
+    data = json.loads(body.decode("utf-8") or "{}")
+    if not isinstance(data, dict):
+        raise ValueError("objet JSON attendu")
+    return data
 
 
 @dataclass
@@ -184,48 +236,20 @@ class QuaiApp:
             log.warning("Requête refusée : en-tête Host inconnu « %s » (%s %s)", host, method, path)
             return _json({"error": "hôte inconnu"}, HTTPStatus.FORBIDDEN)
         # L'écran du Pi parle directement au serveur ; un proxy local relaie d'autres appareils.
-        local = is_loopback(client) and not forwarded
+        request = Request(method, path, parts.query, body, content_type,
+                          local=is_loopback(client) and not forwarded)
         if path.startswith("/api/admin"):
             # Une clé de téléphone désigne la page du téléphone, même ouverte sur le Pi
             # (l'écran lui-même n'en envoie jamais) : ses droits sont ceux d'un téléphone.
             phone = self.phones.authenticate(phone_token)
-            role = ROLE_PHONE if phone else ROLE_SCREEN if local else ROLE_VIEWER
-            return self._admin_route(method, path, body, content_type, role, phone)
-        if path == "/api/screen/events" and method in ("GET", "HEAD"):
-            # Seul l'écran du Pi reçoit les commandes ; ailleurs, la page cesse d'écouter.
-            if not local:
-                return _json({"enabled": False, "events": [], "last": 0})
-            return _json({"enabled": True, **events_after(self.remote, parse_qs(parts.query))})
-        if path == "/api/phone/pair" and method == "POST":
-            return self._pair_phone(body, content_type)
+            role = ROLE_PHONE if phone else ROLE_SCREEN if request.local else ROLE_VIEWER
+            return self._admin_route(request, role, phone)
         if path.startswith("/api/"):
-            if method == "POST" and not _is_json(content_type):
-                # Comme pour l'admin : pas de requête « simple » possible depuis une autre page web.
-                return _json({"error": "JSON attendu"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
-            # ``?slot=Soir`` : aperçu d'une plage hors de ses horaires.
-            preview = (parse_qs(parts.query).get("slot") or [None])[0]
-            routes: Dict[Tuple[str, str], Callable[[], Any]] = {
-                ("GET", "/api/config"): self.api_config,
-                ("GET", "/api/weather"): self.weather.snapshot,
-                ("GET", "/api/ephemeris"): self.api_ephemeris,
-                ("GET", "/api/transport"): lambda: self.transport.snapshot(preview),
-                ("GET", "/api/health"): self.api_health,
-                ("POST", "/api/refresh"): self.api_refresh,
-            }
-            handler = routes.get(("GET" if method == "HEAD" else method, path))
-            if handler is None:
-                return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
-            if self.prefetcher is not None and path in DATA_ROUTES:
-                self.prefetcher.touch()
-            try:
-                return _json(handler())
-            except Exception:  # noqa: BLE001 - une route ne doit jamais faire tomber le serveur
-                log.exception("Erreur sur %s %s", method, path)
-                return _json({"error": "erreur interne"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            return self._api_route(request)
         if method not in ("GET", "HEAD"):
             return _json({"error": "méthode non autorisée"}, HTTPStatus.METHOD_NOT_ALLOWED)
         if path == "/admin":
-            if not local:
+            if not request.local:
                 # Depuis un téléphone : la page faite pour lui (télécommande, réglages…).
                 return _redirect("/telephone", HTTPStatus.FOUND)
             # Même page que le tableau de bord ; l'interface ouvre l'admin d'elle-même.
@@ -238,16 +262,55 @@ class QuaiApp:
                 return _redirect(page + (f"?{parts.query}" if parts.query else ""))
         return self.static(path, if_none_match)
 
+    # ───────────── API ─────────────
+
+    def _api_route(self, request: "Request") -> Response:
+        """Routes de :data:`API_ROUTES` (tout ``/api/`` sauf l'admin)."""
+        if request.method == "POST" and not _is_json(request.content_type):
+            # Comme pour l'admin : pas de requête « simple » possible depuis une autre page web.
+            return _json({"error": "JSON attendu"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+        name = API_ROUTES.get(("GET" if request.method == "HEAD" else request.method, request.path))
+        if name is None:
+            return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
+        if self.prefetcher is not None and request.path in DATA_ROUTES:
+            self.prefetcher.touch()
+        try:
+            return getattr(self, name)(request)
+        except Exception:  # noqa: BLE001 - une route ne doit jamais faire tomber le serveur
+            log.exception("Erreur sur %s %s", request.method, request.path)
+            return _json({"error": "erreur interne"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def _route_config(self, request: "Request") -> Response:
+        return _json(self.api_config())
+
+    def _route_weather(self, request: "Request") -> Response:
+        return _json(self.weather.snapshot())
+
+    def _route_ephemeris(self, request: "Request") -> Response:
+        return _json(self.api_ephemeris())
+
+    def _route_transport(self, request: "Request") -> Response:
+        # ``?slot=Soir`` : aperçu d'une plage hors de ses horaires.
+        return _json(self.transport.snapshot(request.param("slot") or None))
+
+    def _route_health(self, request: "Request") -> Response:
+        return _json(self.api_health())
+
+    def _route_refresh(self, request: "Request") -> Response:
+        return _json(self.api_refresh())
+
+    def _route_screen_events(self, request: "Request") -> Response:
+        # Seul l'écran du Pi reçoit les commandes ; ailleurs, la page cesse d'écouter.
+        if not request.local:
+            return _json({"enabled": False, "events": [], "last": 0})
+        return _json({"enabled": True, **events_after(self.remote, parse_qs(request.query))})
+
     # ───────────── Téléphones ─────────────
 
-    def _pair_phone(self, body: bytes, content_type: str) -> Response:
+    def _route_pair_phone(self, request: "Request") -> Response:
         """Le téléphone échange le code du QR code (et son nom) contre une clé d'accès."""
-        if not _is_json(content_type):
-            return _json({"error": "JSON attendu"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
         try:
-            data = json.loads(body.decode("utf-8") or "{}")
-            if not isinstance(data, dict):
-                raise ValueError("objet JSON attendu")
+            data = _json_object(request.body)
             phone, token = self.phones.pair(data.get("code"), data.get("name", ""))
         except PairingError as exc:
             return _json({"error": str(exc)}, HTTPStatus.FORBIDDEN)
@@ -275,77 +338,96 @@ class QuaiApp:
 
     # ───────────── Admin ─────────────
 
-    def _admin_route(self, method: str, path: str, body: bytes, content_type: str, role: str,
-                     phone: Optional[Phone] = None) -> Response:
+    def _admin_route(self, request: "Request", role: str, phone: Optional[Phone] = None) -> Response:
+        """Admin : consultation (``GET /api/admin``) et actions de :data:`ADMIN_ACTIONS`."""
         if self.admin is None:
             return _json({"error": "admin indisponible"}, HTTPStatus.NOT_FOUND)
-        if (method, path) == ("GET", "/api/admin"):
+        if (request.method, request.path) == ("GET", "/api/admin"):
             return _json(self.api_admin(role, phone))
-        if method != "POST" or path not in ADMIN_POSTS:
+        action = ADMIN_ACTIONS.get(request.path) if request.method == "POST" else None
+        if action is None:
             return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
+        name, minimum = action
         # Depuis un appareil non associé, l'admin se consulte mais ne modifie rien.
         if role == ROLE_VIEWER:
             return _json({"error": MSG_LOCAL_ONLY}, HTTPStatus.FORBIDDEN)
-        if role != ROLE_SCREEN and path in SCREEN_ONLY:
+        if minimum == ROLE_SCREEN and role != ROLE_SCREEN:
             return _json({"error": MSG_SCREEN_ONLY}, HTTPStatus.FORBIDDEN)
         # Exiger du JSON bloque les envois depuis une autre page web (pas de requête
         # « simple » possible en application/json sans accord du serveur).
-        if not _is_json(content_type):
+        if not _is_json(request.content_type):
             return _json({"error": "JSON attendu"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
         by = phone.name if phone else None
-        origin = f" (téléphone « {by} »)" if by else ""
         try:
-            data = json.loads(body.decode("utf-8") or "{}")
-            if not isinstance(data, dict):
-                raise ValueError("objet JSON attendu")
-            if path == "/api/admin/restart":
-                log.info("Redémarrage demandé depuis l'admin%s", origin)
-                result = self.admin.restart()
-                self.remote.publish("notice", by=by, text="Redémarrage du service")
-                return _json(result)
-            if path == "/api/admin/update/check":
-                return _json(self.admin.update_check())
-            if path == "/api/admin/update/install":
-                log.info("Mise à jour demandée depuis l'admin%s", origin)
-                result = self.admin.update_install()
-                self.remote.publish("notice", by=by, text="Mise à jour installée, redémarrage")
-                return _json(result)
-            if path == "/api/admin/close-kiosk":
-                log.info("Fermeture de l'affichage demandée depuis l'admin")
-                return _json(self.admin.close_kiosk())
-            if path == "/api/admin/remote":
-                action = data.get("action")
-                if action == "end_slot" and self.transport.end_slot() is None:
-                    raise RemoteError("Aucune plage de trains en cours")
-                if action == "resume_slot" and self.transport.resume_slot() is None:
-                    raise RemoteError("Aucune plage à reprendre")
-                self.remote.command(action, data.get("value"), by)
-                return _json({"ok": True, "screen": self.remote.screen()})
-            if path == "/api/admin/pair/start":
-                return _json(self.start_pairing())
-            if path == "/api/admin/pair/cancel":
-                self.phones.cancel_pairing()
-                return _json({"ok": True})
-            if path == "/api/admin/phones/revoke":
-                if self.phones.revoke(data.get("id")) is None:
-                    raise SettingsError("Téléphone inconnu")
-                return _json({"phones": self.phones.list()})
-            changes = data.get("changes")
-            result = self.admin.update(lambda: self.config, changes or {})
-            log.info("Réglages modifiés depuis l'admin%s : %s", origin, ", ".join(changes or {}))
-            # ``client`` : la page qui a fait le changement (elle l'a déjà appliqué, l'écho l'ignore).
-            client = data.get("client")
-            self.remote.publish("config", by=by, text=describe_changes(result["changed"]),
-                                client=client[:40] if isinstance(client, str) else None)
-            return _json(result)
+            return _json(getattr(self, name)(_json_object(request.body), by))
         except UpdateError as exc:
             return _json({"error": str(exc), "details": exc.details}, HTTPStatus.CONFLICT)
         except (ValueError, UnicodeDecodeError) as exc:
             message = str(exc) if isinstance(exc, (SettingsError, RemoteError)) else "Requête invalide"
             return _json({"error": message}, HTTPStatus.BAD_REQUEST)
         except Exception:  # noqa: BLE001
-            log.exception("Erreur sur %s %s", method, path)
+            log.exception("Erreur sur %s %s", request.method, request.path)
             return _json({"error": "erreur interne"}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    @staticmethod
+    def _origin(by: Optional[str]) -> str:
+        """Complément des journaux : « (téléphone « … ») » pour une action d'un téléphone."""
+        return f" (téléphone « {by} »)" if by else ""
+
+    def _admin_settings(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        assert self.admin is not None
+        changes = data.get("changes")
+        result = self.admin.update(lambda: self.config, changes or {})
+        log.info("Réglages modifiés depuis l'admin%s : %s", self._origin(by), ", ".join(changes or {}))
+        # ``client`` : la page qui a fait le changement (elle l'a déjà appliqué, l'écho l'ignore).
+        client = data.get("client")
+        self.remote.publish("config", by=by, text=describe_changes(result["changed"]),
+                            client=client[:40] if isinstance(client, str) else None)
+        return result
+
+    def _admin_restart(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        assert self.admin is not None
+        log.info("Redémarrage demandé depuis l'admin%s", self._origin(by))
+        result = self.admin.restart()
+        self.remote.publish("notice", by=by, text="Redémarrage du service")
+        return result
+
+    def _admin_update_check(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        assert self.admin is not None
+        return self.admin.update_check()
+
+    def _admin_update_install(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        assert self.admin is not None
+        log.info("Mise à jour demandée depuis l'admin%s", self._origin(by))
+        result = self.admin.update_install()
+        self.remote.publish("notice", by=by, text="Mise à jour installée, redémarrage")
+        return result
+
+    def _admin_close_kiosk(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        assert self.admin is not None
+        log.info("Fermeture de l'affichage demandée depuis l'admin")
+        return self.admin.close_kiosk()
+
+    def _admin_remote(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        action = data.get("action")
+        if action == "end_slot" and self.transport.end_slot() is None:
+            raise RemoteError("Aucune plage de trains en cours")
+        if action == "resume_slot" and self.transport.resume_slot() is None:
+            raise RemoteError("Aucune plage à reprendre")
+        self.remote.command(action, data.get("value"), by)
+        return {"ok": True, "screen": self.remote.screen()}
+
+    def _admin_pair_start(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        return self.start_pairing()
+
+    def _admin_pair_cancel(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        self.phones.cancel_pairing()
+        return {"ok": True}
+
+    def _admin_revoke(self, data: Dict[str, Any], by: Optional[str]) -> Dict[str, Any]:
+        if self.phones.revoke(data.get("id")) is None:
+            raise SettingsError("Téléphone inconnu")
+        return {"phones": self.phones.list()}
 
     def api_admin(self, role: str = ROLE_SCREEN, phone: Optional[Phone] = None) -> Dict[str, Any]:
         """Réglages, état des sources et informations système pour l'admin.
