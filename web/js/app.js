@@ -289,7 +289,9 @@ function onRemoteEvent(event) {
     const text = runRemoteCommand(event.action, event.value);
     if (text) showRemoteToast(event.by, text);
   } else if (event.type === 'config') {
-    // Réglages modifiés (depuis un téléphone ou l'admin) : on les applique tout de suite.
+    // Réglages modifiés (depuis un téléphone ou l'admin) : on les applique tout de suite,
+    // sauf ceux de l'admin de cette page, déjà appliqués à l'enregistrement (onSaved).
+    if (event.client && event.client === state.remote.client) return;
     applySavedSettings();
     refreshAdmin();
     showRemoteToast(event.by, event.text);
@@ -902,7 +904,7 @@ function installInteractions() {
     onSaved: applySavedSettings,
     onRestart: waitForRestart,
     onRefresh: forceRefresh,
-  });
+  }, { client: state.remote.client });
   const veil = $('.js-veil');
   veil.addEventListener('pointerdown', wake);
   veil.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });

@@ -63,6 +63,8 @@ const admin = {
   mode: 'screen',
   /** Clé du téléphone associé, jointe à chaque requête (en-tête X-Quai-Phone). */
   token: '',
+  /** Identifiant de la page de l'écran : l'écho de ses propres réglages (événement « config ») est ignoré. */
+  client: '',
   open: false,
   tab: 'settings',
   data: null,
@@ -94,12 +96,13 @@ const admin = {
 /**
  * @param {{onSaved: () => void, onRestart: () => void, onRefresh: () => Promise<void>,
  *   onReload?: () => void}} hooks
- * @param {{mode?: 'screen' | 'phone', token?: string}} [options]
+ * @param {{mode?: 'screen' | 'phone', token?: string, client?: string}} [options]
  */
-export function installAdmin(hooks, { mode = 'screen', token = '' } = {}) {
+export function installAdmin(hooks, { mode = 'screen', token = '', client = '' } = {}) {
   admin.hooks = hooks;
   admin.mode = mode;
   admin.token = token;
+  admin.client = client;
   admin.el = document.querySelector('.js-admin');
   admin.el.addEventListener('click', onClick);
   admin.el.addEventListener('pointerdown', armIdle, { passive: true });
@@ -206,7 +209,7 @@ async function save() {
   admin.saving = true;
   render();
   try {
-    const result = await postJson('api/admin/settings', { changes });
+    const result = await postJson('api/admin/settings', admin.client ? { changes, client: admin.client } : { changes });
     if (admin.data) admin.data.settings = { values: result.values, slots: result.slots };
     toast(result.saved ? 'Enregistré' : 'Appliqué (mode démo : non enregistré)', 'ok');
     admin.hooks.onSaved();

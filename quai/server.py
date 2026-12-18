@@ -325,7 +325,10 @@ class QuaiApp:
             changes = data.get("changes")
             result = self.admin.update(lambda: self.config, changes or {})
             log.info("Réglages modifiés depuis l'admin%s : %s", origin, ", ".join(changes or {}))
-            self.remote.publish("config", by=by, text=describe_changes(result["changed"]))
+            # ``client`` : la page qui a fait le changement (elle l'a déjà appliqué, l'écho l'ignore).
+            client = data.get("client")
+            self.remote.publish("config", by=by, text=describe_changes(result["changed"]),
+                                client=client[:40] if isinstance(client, str) else None)
             return _json(result)
         except UpdateError as exc:
             return _json({"error": str(exc), "details": exc.details}, HTTPStatus.CONFLICT)

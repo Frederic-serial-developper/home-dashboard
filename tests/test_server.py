@@ -402,8 +402,19 @@ class PhoneTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.app.config.night_mode.start.strftime("%H:%M"), "23:30")
         (event,) = self.app.remote.wait(after, timeout=0)["events"]
-        self.assertEqual((event["type"], event["by"], event["text"]),
-                         ("config", "Téléphone de Fred", "Mode nuit : début 23:30"))
+        self.assertEqual((event["type"], event["by"], event["text"], event["client"]),
+                         ("config", "Téléphone de Fred", "Mode nuit : début 23:30", None))
+
+    def test_settings_event_names_the_page_that_made_the_change(self):
+        after = self.app.remote.last_id
+        status, _ = self.call("POST", "/api/admin/settings",
+                              {"changes": {"general.show_seconds": False}, "client": "page-1" * 20}, client="127.0.0.1")
+        self.assertEqual(status, 200)
+        (event,) = self.app.remote.wait(after, timeout=0)["events"]
+        self.assertEqual((event["by"], event["client"]), (None, ("page-1" * 20)[:40]))
+        self.call("POST", "/api/admin/settings", {"changes": {"general.show_seconds": True}, "client": 42},
+                  client="127.0.0.1")
+        self.assertIsNone(self.app.remote.wait(after + 1, timeout=0)["events"][0]["client"])
 
     def test_phone_can_change_theme(self):
         token = self.pair()
