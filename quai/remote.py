@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from typing import Any, Callable, Deque, Dict, List, Mapping, Optional
 
 #: Commandes que l'écran sait exécuter.
@@ -26,6 +26,8 @@ SCREEN_TIMEOUT_S = WAIT_S + 15
 HISTORY = 50
 #: Champs d'état que l'écran peut transmettre, et leur longueur maximale.
 SCREEN_FIELDS = {"layout": 16, "dimmed": 1, "peek": 40, "slot": 40, "hint": 80, "ended": 40}
+#: Longueur maximale de l'identifiant d'une page d'écran, et nombre de pages retenues.
+CLIENT_MAX, CLIENTS_KEPT = 40, 8
 
 
 class RemoteError(ValueError):
@@ -43,6 +45,9 @@ class RemoteHub:
         self._screen: Dict[str, Any] = {}
         self._screen_seen: Optional[float] = None
         self._waiting = 0
+        #: Dernière requête de chaque page d'écran (identifiant tiré au chargement de la page).
+        self._latest: "OrderedDict[str, int]" = OrderedDict()
+        self._requests = 0
 
     @property
     def last_id(self) -> int:
@@ -69,17 +74,24 @@ class RemoteHub:
             raise RemoteError("Valeur invalide pour la luminosité")
         return self.publish("command", action=action, value=value if action == "dim" else None, by=by)
 
-    def wait(self, after: int, timeout: float = WAIT_S, screen: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
+    def wait(self, after: int, timeout: float = WAIT_S, screen: Optional[Mapping[str, str]] = None,
+             client: str = "") -> Dict[str, Any]:
         """Événements publiés après ``after`` ; attend jusqu'à ``timeout`` s'il n'y en a pas.
 
         ``after`` négatif (premier appel de l'écran) : aucun événement ancien n'est rejoué,
         seul le numéro du dernier est renvoyé. Un ``after`` plus grand que le dernier
         numéro (le serveur a redémarré) est traité de même.
+
+        :param client: identifiant de la page d'écran. Quand elle relance sa requête (son
+            état a changé), elle abandonne la précédente ; le serveur ne le voit pas, mais
+            une nouvelle requête du même ``client`` libère aussitôt l'ancienne : elle ne
+            garde pas un thread pendant ``timeout`` et l'écran n'est pas compté deux fois.
         """
         deadline = self.clock() + max(0.0, timeout)
         with self._cond:
             if screen is not None:
                 self._update_screen(screen)
+            ticket = self._register(client)
             self._waiting += 1
             try:
                 while True:
@@ -87,12 +99,24 @@ class RemoteHub:
                         return {"events": [], "last": self._last_id}
                     events = [e for e in self._events if e["id"] > after]
                     left = deadline - self.clock()
-                    if events or left <= 0:
+                    superseded = bool(client) and self._latest.get(client) != ticket
+                    if events or left <= 0 or superseded:
                         return {"events": events, "last": self._last_id}
                     self._cond.wait(left)
             finally:
                 self._waiting -= 1
                 self._screen_seen = self.clock()
+
+    def _register(self, client: str) -> int:
+        """Note la nouvelle requête de ``client`` et réveille la précédente (sous verrou)."""
+        self._requests += 1
+        if client:
+            self._latest[client] = self._requests
+            self._latest.move_to_end(client)
+            while len(self._latest) > CLIENTS_KEPT:
+                self._latest.popitem(last=False)
+            self._cond.notify_all()
+        return self._requests
 
     def _update_screen(self, screen: Mapping[str, str]) -> None:
         state: Dict[str, Any] = {}
@@ -122,4 +146,4 @@ def events_after(hub: RemoteHub, query: Mapping[str, List[str]], timeout: float 
     except ValueError:
         wait_s = timeout
     screen = {key: first(key) for key in SCREEN_FIELDS}
-    return hub.wait(after, wait_s, screen)
+    return hub.wait(after, wait_s, screen, client=first("client")[:CLIENT_MAX])

@@ -57,6 +57,55 @@ class RemoteHubTest(unittest.TestCase):
         clock.advance(SCREEN_TIMEOUT_S + 1)
         self.assertFalse(hub.screen()["connected"])
 
+    def _waiter(self, hub, client, results):
+        def run():
+            started = time.monotonic()
+            results.append((hub.wait(0, timeout=5, client=client), time.monotonic() - started))
+        thread = threading.Thread(target=run)
+        thread.start()
+        return thread
+
+    def _wait_for_waiting(self, hub, count):
+        for _ in range(200):
+            with hub._cond:
+                if hub._waiting == count:
+                    return
+            time.sleep(0.01)
+        self.fail(f"{count} requête(s) en attente attendue(s)")
+
+    def test_new_request_releases_the_abandoned_one(self):
+        hub = RemoteHub()
+        results = []
+        old = self._waiter(hub, "page-1", results)
+        self._wait_for_waiting(hub, 1)
+        new = self._waiter(hub, "page-1", results)
+        old.join(2)
+        self.assertFalse(old.is_alive(), "l'ancienne requête est libérée tout de suite")
+        self.assertEqual(results[0][0]["events"], [])
+        self._wait_for_waiting(hub, 1)  # l'écran n'est compté qu'une fois
+        hub.command("switch")
+        new.join(2)
+        self.assertEqual(results[1][0]["events"][0]["action"], "switch")
+
+    def test_other_pages_do_not_interfere(self):
+        # Deux onglets sur le Pi (développement) : chacun garde sa requête, pas de ping-pong.
+        hub = RemoteHub()
+        results = []
+        threads = [self._waiter(hub, name, results) for name in ("a", "b", "")]
+        self._wait_for_waiting(hub, 3)
+        time.sleep(0.1)
+        self.assertEqual(results, [])
+        hub.command("switch")
+        for thread in threads:
+            thread.join(2)
+        self.assertEqual(len(results), 3)
+
+    def test_clients_kept_are_bounded(self):
+        hub = RemoteHub()
+        for i in range(50):
+            hub.wait(-1, timeout=0, client=f"page-{i}")
+        self.assertLessEqual(len(hub._latest), 8)
+
     def test_events_after_parses_query(self):
         hub = RemoteHub()
         hub.command("peek")
@@ -65,6 +114,8 @@ class RemoteHubTest(unittest.TestCase):
         self.assertEqual(len(result["events"]), 1)
         self.assertEqual(len(hub.screen()["slot"]), 40)
         self.assertEqual(events_after(hub, {"after": ["abc"], "wait": ["xyz"]}, timeout=0)["events"], [])
+        events_after(hub, {"after": ["-1"], "wait": ["0"], "client": ["x" * 100]})
+        self.assertEqual(list(hub._latest), ["x" * 40])
 
 
 if __name__ == "__main__":

@@ -53,8 +53,12 @@ const state = {
   /** Dernière demande faite parce qu'une borne de plage était passée : `{ boundary, at }`. */
   boundaryAttempt: null,
   bootedAt: Date.now(),
-  /** Télécommande : dernier événement reçu, requête en cours, état déjà transmis au serveur. */
-  remote: { last: -1, controller: null, reported: '', toastTimer: 0, stopped: false },
+  /**
+   * Télécommande : dernier événement reçu, requête en cours, état déjà transmis au serveur, et
+   * identifiant de cette page (une nouvelle requête libère côté serveur celle qu'elle abandonne).
+   */
+  remote: { last: -1, controller: null, reported: '', toastTimer: 0, stopped: false,
+    client: Math.random().toString(36).slice(2, 12) },
 };
 
 /** Seule la réponse de la requête la plus récente compte (voir L.createSequencer). */
@@ -255,7 +259,7 @@ async function listenRemote() {
   const screen = screenState();
   remote.reported = JSON.stringify(screen);
   remote.controller = new AbortController();
-  const params = new URLSearchParams({ after: String(remote.last), ...screen });
+  const params = new URLSearchParams({ after: String(remote.last), client: remote.client, ...screen });
   let retry = 0;
   try {
     const data = await getJson(`api/screen/events?${params}`,
