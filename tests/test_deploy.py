@@ -7,6 +7,7 @@ ils relancent eux-mêmes la suite de tests et prendraient trop de temps sur le P
 """
 
 import getpass
+import json
 import os
 import shutil
 import signal
@@ -104,8 +105,18 @@ class UpdateScriptTest(unittest.TestCase):
         self.assertFalse(self.sudo_log.exists(), "rien ne doit être installé")
 
     def test_force_installs_with_quoted_paths(self):
+        # Une installation depuis l'admin attendait update.sh ; sa version est encore à l'essai.
+        cache = self.work / ".cache"
+        cache.mkdir()
+        probation = {"previous": self.before, "target": self.before, "starts": 1}
+        (cache / "update.json").write_text(json.dumps({
+            "deploy_pending": True, "files": ["deploy/kiosk.sh"], "previous": self.before, "at": "t",
+            "rolled_back": {"from": "x", "to": "y"}, "probation": probation}), encoding="utf-8")
         done = self.run_update("--force")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # Le bandeau « lancez update.sh » disparaît ; le garde-fou de démarrage reste armé.
+        state = json.loads((cache / "update.json").read_text(encoding="utf-8"))
+        self.assertEqual(state, {"probation": probation})
         self.assertEqual(head(self.work), self.broken)
         self.assertIn("systemctl restart quai", self.sudo_log.read_text(encoding="utf-8"))
         unit = Path(f"{self.sudo_log}.tee").read_text(encoding="utf-8")

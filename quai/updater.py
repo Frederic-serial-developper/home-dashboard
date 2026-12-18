@@ -18,7 +18,6 @@ alors à lancer ``./deploy/update.sh`` en SSH.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import subprocess
@@ -28,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from .fileio import atomic_write_text
+from .boot import read_state, write_state
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +58,7 @@ class Updater:
 
     :param repo: racine du dépôt.
     :param state_file: petit fichier JSON qui retient qu'une mise à jour a
-        touché ``deploy/`` (``./deploy/update.sh`` l'efface).
+        touché ``deploy/`` et la version à l'essai (voir :mod:`quai.boot`).
     :param run: exécute une commande (``subprocess.run`` ; remplaçable en test).
     """
 
@@ -88,18 +87,12 @@ class Updater:
 
     def last_rollback(self) -> Optional[Dict[str, str]]:
         """Dernier retour arrière fait au démarrage (version qui ne démarrait pas), ou ``None``."""
-        try:
-            data = json.loads(self.state_file.read_text(encoding="utf-8")).get("rolled_back")
-        except (OSError, ValueError, AttributeError):
-            return None
+        data = read_state(self.state_file).get("rolled_back")
         return data if isinstance(data, dict) else None
 
     def deploy_pending(self) -> bool:
         """Une mise à jour installée depuis l'admin attend ``./deploy/update.sh``."""
-        try:
-            return bool(json.loads(self.state_file.read_text(encoding="utf-8")).get("deploy_pending"))
-        except (OSError, ValueError, AttributeError):
-            return False
+        return bool(read_state(self.state_file).get("deploy_pending"))
 
     # ───────────── Étape 1 : recherche ─────────────
 
@@ -151,7 +144,7 @@ class Updater:
                 raise UpdateError("Mise à jour annulée : des tests échouent", _tail(output))
             self._target = None
             now = datetime.now(timezone.utc).isoformat()
-            state = self._read_state()
+            state = read_state(self.state_file)
             state.pop("rolled_back", None)
             if deploy:
                 state.update({"deploy_pending": True, "files": deploy, "previous": previous, "at": now})
@@ -213,17 +206,9 @@ class Updater:
             raise UpdateError(error or f"git {args[0]} a échoué", detail)
         return (done.stdout or "").strip()
 
-    def _read_state(self) -> Dict[str, Any]:
-        try:
-            data = json.loads(self.state_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        return data if isinstance(data, dict) else {}
-
     def _write_state(self, data: Dict[str, Any]) -> None:
         try:
-            self.state_file.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_text(self.state_file, json.dumps(data))
+            write_state(self.state_file, data)
         except OSError as exc:
             log.warning("Impossible d'écrire %s : %s", self.state_file, exc)
 

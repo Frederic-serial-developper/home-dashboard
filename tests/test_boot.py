@@ -12,7 +12,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 
 from quai import boot
-from quai.boot import confirm_healthy, guard_startup, is_server_start, read_state
+from quai.boot import confirm_healthy, deploy_done, guard_startup, is_server_start, read_state, write_state
 from quai.updater import Updater
 
 GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
@@ -78,6 +78,35 @@ class StateTest(unittest.TestCase):
         self.write({"probation": {"previous": "a", "target": "b", "starts": "pas un nombre"}})
         with redirect_stderr(io.StringIO()):
             self.assertIsNone(guard_startup(Path(self._tmp.name), self.state))
+
+    def test_deploy_done_keeps_probation(self):
+        probation = {"previous": "a", "target": "b", "starts": 1}
+        self.write({"deploy_pending": True, "files": ["deploy/x"], "previous": "a", "at": "t",
+                    "rolled_back": {"from": "c", "to": "a"}, "probation": probation})
+        deploy_done(self.state)
+        self.assertEqual(read_state(self.state), {"probation": probation})
+
+    def test_deploy_done_removes_empty_file(self):
+        self.write({"deploy_pending": True, "files": [], "previous": "a", "at": "t"})
+        deploy_done(self.state)
+        self.assertFalse(self.state.exists())
+        deploy_done(self.state)  # absent : sans erreur
+        self.assertFalse(self.state.exists())
+
+    def test_deploy_done_command_line(self):
+        self.write({"deploy_pending": True, "probation": {"previous": "a", "target": "b", "starts": 0}})
+        done = subprocess.run([sys.executable, "-m", "quai.boot", "deploy-done", str(self.state)],
+                              cwd=str(boot.PROJECT_DIR), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(list(read_state(self.state)), ["probation"])
+        bad = subprocess.run([sys.executable, "-m", "quai.boot"], cwd=str(boot.PROJECT_DIR),
+                             capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 2)
+
+    def test_write_state_is_atomic(self):
+        write_state(self.state, {"a": 1})
+        self.assertEqual(read_state(self.state), {"a": 1})
+        self.assertEqual([p.name for p in self.state.parent.iterdir()], ["update.json"])
 
     def test_server_start_detection(self):
         self.assertTrue(is_server_start([]))

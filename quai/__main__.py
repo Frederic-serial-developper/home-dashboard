@@ -36,7 +36,7 @@ from typing import List, Optional, Tuple
 
 from . import __version__
 from .admin import AdminService
-from .boot import HEALTHY_AFTER_S, confirm_healthy
+from .boot import HEALTHY_AFTER_S, STATE_FILE, confirm_healthy
 from .config import Config, ConfigError, load_config
 from .ephemeris import EphemerisService
 from .demo import DEMO_API_KEY, make_demo_fetch
@@ -53,8 +53,8 @@ log = logging.getLogger("quai")
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
 KIOSK_SCRIPT = PROJECT_DIR / "deploy" / "kiosk.sh"
-#: Retient qu'une mise à jour faite depuis l'admin attend ``./deploy/update.sh`` (qui l'efface).
-UPDATE_STATE_FILE = PROJECT_DIR / ".cache" / "update.json"
+#: État des mises à jour (installation en attente, version à l'essai) : voir quai.boot.
+UPDATE_STATE_FILE = STATE_FILE
 #: Téléphones associés (empreintes de leurs clés), hors du dépôt git.
 PHONES_FILE = PROJECT_DIR / ".cache" / "phones.json"
 #: Plage de trains terminée plus tôt, gardée après un redémarrage.

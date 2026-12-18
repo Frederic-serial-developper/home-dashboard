@@ -573,7 +573,8 @@ Une seule opération à la fois. Une mise à jour qui touche `deploy/` est noté
 La version installée y est aussi notée **à l'essai** (`probation`) : `quai/boot.py` compte chaque
 démarrage du serveur avant d'importer le reste du programme, le serveur qui tourne 60 s la valide,
 et au-delà de 3 démarrages sans validation le dossier revient au commit d'avant (`rolled_back`,
-affiché dans l'admin).
+affiché dans l'admin). `./deploy/update.sh` retire le bandeau et l'annonce du retour arrière
+(`python3 -m quai.boot deploy-done`) mais garde la mise à l'essai : le garde-fou reste armé.
 
 **`GET /api/health`** — état du serveur et date du dernier succès de chaque source (pour le diagnostic).
 

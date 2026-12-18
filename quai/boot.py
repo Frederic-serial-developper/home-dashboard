@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-#: Même fichier que ``UPDATE_STATE_FILE`` de ``__main__`` (``./deploy/update.sh`` l'efface).
+#: État des mises à jour, aussi lu par ``quai.updater`` ; ``./deploy/update.sh`` le nettoie (:func:`deploy_done`).
 STATE_FILE = PROJECT_DIR / ".cache" / "update.json"
 #: Démarrages tolérés sans que le serveur ait tenu :data:`HEALTHY_AFTER_S` secondes.
 MAX_FAILED_STARTS = 3
@@ -51,7 +51,11 @@ def read_state(path: Path) -> Dict[str, Any]:
 
 
 def write_state(path: Path, data: Dict[str, Any]) -> None:
-    """Écrit ``update.json`` (fichier temporaire, fsync, remplacement)."""
+    """Écrit ``update.json`` (fichier temporaire, fsync, remplacement, fsync du dossier).
+
+    Même méthode que ``quai.fileio.atomic_write_text``, recopiée ici : ce module
+    n'importe rien de ``quai`` (voir la description du module).
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp")
@@ -60,6 +64,37 @@ def write_state(path: Path, data: Dict[str, Any]) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(tmp, path)
+    try:
+        fd = os.open(str(path.parent), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass  # certains systèmes de fichiers refusent fsync sur un dossier
+    finally:
+        os.close(fd)
+
+
+#: Clés de ``update.json`` qui décrivent une installation en attente de ``./deploy/update.sh``.
+DEPLOY_KEYS = ("deploy_pending", "files", "previous", "at")
+
+
+def deploy_done(path: Path = STATE_FILE) -> None:
+    """``./deploy/update.sh`` a réinstallé le service : plus rien n'attend en SSH.
+
+    Retire l'installation en attente et l'annonce d'un retour arrière, mais **garde**
+    une version à l'essai (``probation``) : si celle qui vient d'être installée ne
+    démarre pas, le retour à la version d'avant doit toujours avoir lieu.
+    """
+    path = Path(path)
+    state = read_state(path)
+    for key in (*DEPLOY_KEYS, "rolled_back"):
+        state.pop(key, None)
+    if state:
+        write_state(path, state)
+    elif path.exists():
+        path.unlink()
 
 
 #: Options qui ne lancent pas le serveur : elles ne comptent pas comme un démarrage.
@@ -124,3 +159,12 @@ def confirm_healthy(state_file: Path = STATE_FILE) -> bool:
         return True
     except OSError:
         return False
+
+
+if __name__ == "__main__":
+    # ``python3 -m quai.boot deploy-done [fichier]`` : appelé par ./deploy/update.sh.
+    if len(sys.argv) >= 2 and sys.argv[1] == "deploy-done":
+        deploy_done(Path(sys.argv[2]) if len(sys.argv) > 2 else STATE_FILE)
+    else:
+        print("Usage : python3 -m quai.boot deploy-done [update.json]", file=sys.stderr)
+        sys.exit(2)

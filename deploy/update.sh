@@ -51,4 +51,6 @@ grep -qs "deploy/kiosk.sh start" "$HOME/.config/labwc/autostart" || ARGS+=(--no-
 "$DIR/deploy/install.sh" ${ARGS[@]+"${ARGS[@]}"}
 
 # Plus d'installation en attente (bandeau de l'admin après une mise à jour qui touchait deploy/).
-rm -f "$DIR/.cache/update.json"
+# Une version encore à l'essai le reste : si elle ne démarre pas, quai.boot revient à la précédente.
+python3 -m quai.boot deploy-done "$DIR/.cache/update.json" \
+  || echo "  ! impossible de mettre à jour .cache/update.json (bandeau de l'admin)" >&2
