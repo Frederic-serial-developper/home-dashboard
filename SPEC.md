@@ -416,7 +416,9 @@ quai/
 │   ├── ephemeris.py           ← éphéméride Wikipédia (faits du jour)
 │   ├── stops.py               ← recherche de l'identifiant d'une gare
 │   ├── http_client.py         ← client HTTP minimal (délai max, gzip, erreurs)
+│   ├── payload.py             ← lecture prudente des réponses JSON
 │   ├── cache.py               ← cache à durée de vie limitée
+│   ├── prefetch.py            ← préchargement des sources en arrière-plan
 │   ├── demo.py                ← fausses données pour le mode démo
 │   └── server.py              ← serveur HTTP et routes
 ├── web/                       ← interface

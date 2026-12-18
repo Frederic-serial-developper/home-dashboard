@@ -22,6 +22,7 @@ from html.parser import HTMLParser
 from typing import Any, Dict, List, Optional, Tuple
 from zoneinfo import ZoneInfo
 
+from .payload import as_dict, dict_list
 from .siri import normalize
 
 NORMAL, INFO, DISRUPTED = "normal", "info", "disrupted"
@@ -147,17 +148,11 @@ def _navitia_now(now: datetime) -> datetime:
 
 
 def _periods(disruption: Dict[str, Any]) -> List[Dict[str, Any]]:
-    periods = disruption.get("application_periods")
-    return [p for p in periods if isinstance(p, dict)] if isinstance(periods, list) else []
-
-
-def _dict(node: Any) -> Dict[str, Any]:
-    return node if isinstance(node, dict) else {}
+    return dict_list(disruption.get("application_periods"))
 
 
 def _messages(disruption: Dict[str, Any]) -> List[Dict[str, Any]]:
-    messages = disruption.get("messages")
-    return [m for m in messages if isinstance(m, dict)] if isinstance(messages, list) else []
+    return dict_list(disruption.get("messages"))
 
 
 def is_active(disruption: Dict[str, Any], now: datetime) -> bool:
@@ -210,7 +205,7 @@ def disruption_level(disruption: Dict[str, Any]) -> str:
     """
     if is_equipment_outage(disruption):
         return INFO
-    severity = _dict(disruption.get("severity"))
+    severity = as_dict(disruption.get("severity"))
     if str(severity.get("effect", "")).upper() in DISRUPTED_EFFECTS:
         return DISRUPTED
     name = normalize(str(severity.get("name", "")))
@@ -231,7 +226,7 @@ def is_delay_or_cancellation(disruption: Dict[str, Any]) -> bool:
     """
     if is_equipment_outage(disruption):
         return False
-    severity = _dict(disruption.get("severity"))
+    severity = as_dict(disruption.get("severity"))
     if str(severity.get("effect", "")).upper() in DELAY_EFFECTS:
         return True
     context = normalize(f"{disruption.get('cause', '')} {disruption.get('category', '')}")
@@ -248,7 +243,7 @@ def _messages_by_channel(disruption: Dict[str, Any]) -> Tuple[str, str]:
         content = strip_html(str(message.get("text", "")))
         if not content:
             continue
-        channel = _dict(message.get("channel"))
+        channel = as_dict(message.get("channel"))
         types = channel.get("types")
         types = [str(t).lower() for t in types] if isinstance(types, list) else []
         name = normalize(str(channel.get("name", "")))

@@ -20,7 +20,8 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from typing import Callable, Generic, Optional, Tuple, TypeVar
+from datetime import datetime, tzinfo
+from typing import Any, Callable, Dict, Generic, Optional, Tuple, TypeVar
 
 from .http_client import RateLimited
 
@@ -43,6 +44,13 @@ class CacheResult(Generic[T]):
     def stale(self) -> bool:
         """Vrai si on montre une ancienne valeur parce que le dernier appel a échoué."""
         return self.value is not None and self.error is not None
+
+    def health(self, tz: tzinfo) -> Dict[str, Any]:
+        """État de la source pour ``/api/health`` : dernier succès (heure locale) et dernière erreur."""
+        return {
+            "last_success": datetime.fromtimestamp(self.updated_at, tz).isoformat() if self.updated_at else None,
+            "last_error": str(self.error) if self.error else None,
+        }
 
 
 class TtlCache(Generic[T]):

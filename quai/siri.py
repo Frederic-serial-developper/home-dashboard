@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from .config import normalize_line_ref
+from .payload import as_dict
 
 _FRACTION_RE = re.compile(r"\.(\d+)")
 
@@ -163,13 +164,9 @@ def _error_text(condition: Any) -> str:
     return _text(condition) or "erreur inconnue"
 
 
-def _dict(node: Any) -> Dict[str, Any]:
-    return node if isinstance(node, dict) else {}
-
-
 def _visit_to_departure(visit: Dict[str, Any]) -> Optional[Departure]:
-    journey = _dict(visit.get("MonitoredVehicleJourney"))
-    call = _dict(journey.get("MonitoredCall"))
+    journey = as_dict(visit.get("MonitoredVehicleJourney"))
+    call = as_dict(journey.get("MonitoredCall"))
     # Un train qui termine ici n'a pas d'heure de départ : on se rabat sur l'arrivée.
     aimed = parse_datetime(call.get("AimedDepartureTime")) or parse_datetime(call.get("AimedArrivalTime"))
     expected = (parse_datetime(call.get("ExpectedDepartureTime"))
@@ -190,7 +187,7 @@ def _visit_to_departure(visit: Dict[str, Any]) -> Optional[Departure]:
     platform = _text(call.get("DeparturePlatformName")) or _text(call.get("ArrivalPlatformName"))
     mission = _text(journey.get("JourneyNote")) or None
     ident = (_text(visit.get("ItemIdentifier"))
-             or _text(_dict(journey.get("FramedVehicleJourneyRef")).get("DatedVehicleJourneyRef"))
+             or _text(as_dict(journey.get("FramedVehicleJourneyRef")).get("DatedVehicleJourneyRef"))
              or f"{extract_line_code(_text(journey.get('LineRef')))}-{(aimed or expected).isoformat()}")
     return Departure(
         id=ident,

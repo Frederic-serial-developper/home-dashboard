@@ -26,7 +26,8 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from .cache import CacheResult, TtlCache
 from .config import Config, LineConfig, PanelConfig
 from .fileio import atomic_write_text
-from .http_client import FetchJson, HttpError, RateLimited, build_url
+from .http_client import MSG_OFFLINE, FetchJson, HttpError, build_url
+from .http_client import describe_error as describe_http_error
 from .navitia import departures_url as navitia_departures_url
 from .navitia import parse_departures as parse_navitia_departures
 from .schedule import ActiveSlot, find_active_slot, find_next_slot
@@ -38,7 +39,6 @@ log = logging.getLogger(__name__)
 
 MSG_NO_KEY = "Clé API PRIM manquante — voir config.toml"
 MSG_BAD_KEY = "Clé API PRIM refusée — voir config.toml"
-MSG_OFFLINE = "Connexion indisponible"
 MSG_QUOTA = "Quota API dépassé — rafraîchissements espacés"
 DETAIL_LIMIT = 8
 #: Cartes construites en même temps (chacune attend ses propres sources).
@@ -63,17 +63,10 @@ def line_reports_url(base_url: str, line_code: str) -> str:
 
 def describe_error(error: Optional[Exception]) -> str:
     """Message court, compréhensible, pour une erreur d'appel."""
-    if isinstance(error, RateLimited):
-        return MSG_QUOTA
-    if isinstance(error, HttpError):
-        if error.status in (401, 403):
-            return MSG_BAD_KEY
-        if error.status is None:
-            return MSG_OFFLINE
-        return f"Service PRIM indisponible (HTTP {error.status})"
     if isinstance(error, SiriError):
         return str(error)
-    return "Données de passage illisibles" if error else MSG_OFFLINE
+    return describe_http_error(error, service="PRIM", busy=MSG_QUOTA, unreadable="Données de passage illisibles",
+                               bad_key=MSG_BAD_KEY)
 
 
 class TransportService:
@@ -275,12 +268,7 @@ class TransportService:
         tz = self._config.tz
 
         def describe(cache: TtlCache) -> Dict[str, Any]:
-            state = cache.peek()
-            return {
-                "last_success": datetime.fromtimestamp(state.updated_at, tz).isoformat()
-                if state.updated_at else None,
-                "last_error": str(state.error) if state.error else None,
-            }
+            return cache.peek().health(tz)
 
         # Copies : une requête d'un autre thread peut ajouter une gare pendant le parcours.
         with self._lock:

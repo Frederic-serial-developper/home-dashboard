@@ -4,10 +4,11 @@ import logging
 import threading
 import time
 import unittest
+from datetime import timezone
 
 from helpers import FakeClock
 
-from quai.cache import TtlCache
+from quai.cache import CacheResult, TtlCache
 from quai.http_client import HttpError, RateLimited
 
 
@@ -271,6 +272,17 @@ class ErrorLogTest(unittest.TestCase):
         cache = TtlCache(30, clock=self.clock)
         self.loader.error = HttpError("x")
         cache.get(self.loader)  # aucun journal, aucune erreur
+
+
+class HealthTest(unittest.TestCase):
+    def test_never_loaded(self):
+        self.assertEqual(CacheResult(None, None, None).health(timezone.utc),
+                         {"last_success": None, "last_error": None})
+
+    def test_success_then_error(self):
+        state = CacheResult({"a": 1}, 0.0 + 86400, HttpError("panne"))
+        self.assertEqual(state.health(timezone.utc),
+                         {"last_success": "1970-01-02T00:00:00+00:00", "last_error": "panne"})
 
 
 if __name__ == "__main__":

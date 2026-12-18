@@ -31,6 +31,7 @@ from datetime import datetime, tzinfo
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .payload import as_dict
 from .siri import Departure
 
 #: Assez pour garder 8 départs dans une direction quand la gare en dessert plusieurs
@@ -52,10 +53,6 @@ def departures_url(base_url: str, stop_area_id: str, line_code: str, count: int 
             f"?count={count}&data_freshness=realtime&depth=0&disable_geojson=true")
 
 
-def _dict(node: Any) -> Dict[str, Any]:
-    return node if isinstance(node, dict) else {}
-
-
 def _time(text: Any, tz: tzinfo) -> Optional[datetime]:
     if not isinstance(text, str):
         return None
@@ -66,7 +63,7 @@ def _time(text: Any, tz: tzinfo) -> Optional[datetime]:
 
 
 def _timezone(payload: Dict[str, Any]) -> tzinfo:
-    name = _dict(payload.get("context")).get("timezone")
+    name = as_dict(payload.get("context")).get("timezone")
     if isinstance(name, str) and name:
         try:
             return ZoneInfo(name)
@@ -94,9 +91,9 @@ def parse_departures(payload: Any, line_code: str) -> List[Departure]:
     tz = _timezone(payload)
     result: List[Departure] = []
     for item in payload["departures"]:
-        item = _dict(item)
-        info = _dict(item.get("display_informations"))
-        stop_time = _dict(item.get("stop_date_time"))
+        item = as_dict(item)
+        info = as_dict(item.get("display_informations"))
+        stop_time = as_dict(item.get("stop_date_time"))
         expected = _time(stop_time.get("departure_date_time"), tz)
         if expected is None:
             continue

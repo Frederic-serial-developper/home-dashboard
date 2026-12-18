@@ -525,7 +525,9 @@ quai/            serveur Python (bibliothèque standard uniquement)
   stops.py         recherche des identifiants de gares
   transport.py     service transports (cache, erreurs, quota)
   cache.py         cache à durée de vie, conservation en cas d'erreur
-  http_client.py   client HTTP minimal
+  http_client.py   client HTTP minimal, messages d'erreur pour l'écran
+  payload.py       lecture prudente des réponses JSON
+  prefetch.py      préchargement des sources en arrière-plan
   demo.py          fausses réponses d'API pour le mode démo
   server.py        serveur HTTP et routes /api/*
   admin.py         réglages de l'admin et écriture ciblée de config.toml

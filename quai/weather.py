@@ -12,7 +12,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .cache import TtlCache
 from .config import Config
-from .http_client import FetchJson, HttpError, RateLimited, build_url
+from .http_client import FetchJson, build_url
+from .http_client import describe_error as describe_http_error
 
 log = logging.getLogger(__name__)
 
@@ -56,18 +57,13 @@ HOURLY_COUNT = 12
 DAILY_COUNT = 6
 
 
-MSG_OFFLINE = "Connexion indisponible"
 MSG_UNREADABLE = "Données météo illisibles"
 MSG_BUSY = "Service météo saturé — nouvel essai plus tard"
 
 
 def describe_error(error: Optional[Exception]) -> str:
     """Message court pour l'écran : coupure réseau, refus du service ou réponse illisible."""
-    if isinstance(error, RateLimited):
-        return MSG_BUSY
-    if isinstance(error, HttpError):
-        return MSG_OFFLINE if error.status is None else f"Service météo indisponible (HTTP {error.status})"
-    return MSG_UNREADABLE if error is not None else MSG_OFFLINE
+    return describe_http_error(error, service="météo", busy=MSG_BUSY, unreadable=MSG_UNREADABLE)
 
 
 def condition(code: Optional[int], is_day: bool = True) -> Tuple[str, str]:
@@ -244,13 +240,4 @@ class WeatherService:
 
     def health(self) -> Dict[str, Any]:
         """État de la source pour ``/api/health``."""
-        return _health(self._cache, self._config)
-
-
-def _health(cache: TtlCache, config: Config) -> Dict[str, Any]:
-    state = cache.peek()
-    return {
-        "last_success": (datetime.fromtimestamp(state.updated_at, config.tz).isoformat()
-                         if state.updated_at else None),
-        "last_error": str(state.error) if state.error else None,
-    }
+        return self._cache.peek().health(self._config.tz)

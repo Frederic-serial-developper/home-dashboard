@@ -10,7 +10,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from quai.http_client import HttpError, RateLimited, fetch_json, mask_secret
+from quai.http_client import HttpError, RateLimited, describe_error, fetch_json, mask_secret
 
 
 class _Response(io.BytesIO):
@@ -99,6 +99,22 @@ class MaskSecretTest(unittest.TestCase):
         self.assertEqual(mask_secret(""), "(vide)")
         self.assertEqual(mask_secret("short"), "****")
         self.assertEqual(mask_secret("abcdefghijkl"), "…ijkl")
+
+
+class DescribeErrorTest(unittest.TestCase):
+    def describe(self, error, bad_key=None):
+        return describe_error(error, service="X", busy="saturé", unreadable="illisible", bad_key=bad_key)
+
+    def test_messages(self):
+        self.assertEqual(self.describe(None), "Connexion indisponible")
+        self.assertEqual(self.describe(RateLimited("429", status=429)), "saturé")
+        self.assertEqual(self.describe(HttpError("dns")), "Connexion indisponible")
+        self.assertEqual(self.describe(HttpError("503", status=503)), "Service X indisponible (HTTP 503)")
+        self.assertEqual(self.describe(ValueError("?")), "illisible")
+
+    def test_bad_key_only_when_given(self):
+        self.assertEqual(self.describe(HttpError("401", status=401)), "Service X indisponible (HTTP 401)")
+        self.assertEqual(self.describe(HttpError("403", status=403), bad_key="clé"), "clé")
 
 
 if __name__ == "__main__":

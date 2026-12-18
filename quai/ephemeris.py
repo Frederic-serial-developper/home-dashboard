@@ -149,10 +149,5 @@ class EphemerisService:
 
     def health(self) -> Dict[str, Any]:
         """État de la source pour ``/api/health``."""
-        state = self._cache.peek()
-        tz = self._config.tz
-        return {
-            "last_success": datetime.fromtimestamp(state.updated_at, tz).isoformat() if state.updated_at else None,
-            "last_error": str(state.error) if state.error else None,
-        }
+        return self._cache.peek().health(self._config.tz)
 

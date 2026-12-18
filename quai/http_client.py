@@ -37,6 +37,29 @@ class RateLimited(HttpError):
     """Le service a répondu HTTP 429 : quota dépassé, il faut espacer les appels."""
 
 
+MSG_OFFLINE = "Connexion indisponible"
+
+
+def describe_error(error: Optional[Exception], *, service: str, busy: str, unreadable: str,
+                   bad_key: Optional[str] = None) -> str:
+    """Message court pour l'écran, selon l'échec d'un appel à un service.
+
+    :param service: nom du service dans « Service … indisponible (HTTP 503) ».
+    :param busy: message pour un quota dépassé (HTTP 429).
+    :param unreadable: message pour une réponse reçue mais inexploitable.
+    :param bad_key: message pour une clé refusée (HTTP 401 ou 403), si le service en demande une.
+    """
+    if isinstance(error, RateLimited):
+        return busy
+    if isinstance(error, HttpError):
+        if error.status is None:
+            return MSG_OFFLINE
+        if bad_key and error.status in (401, 403):
+            return bad_key
+        return f"Service {service} indisponible (HTTP {error.status})"
+    return unreadable if error is not None else MSG_OFFLINE
+
+
 def build_url(base: str, params: Optional[Mapping[str, Any]] = None) -> str:
     """Ajoute des paramètres encodés à une URL."""
     if not params:
