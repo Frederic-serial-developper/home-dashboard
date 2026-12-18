@@ -8,10 +8,15 @@ expiré, le rechargement part dans un thread et la requête n'attend que ``wait_
 secondes. Si le réseau est lent, elle repart avec l'ancienne valeur au lieu de
 bloquer (jusqu'à 8 s par source, plus la résolution DNS, que rien ne borne) ;
 la nouvelle valeur servira aux requêtes suivantes.
+
+Journal : une erreur est signalée quand elle apparaît ou change, puis le retour de
+la source ; pas à chaque requête (l'écran et les téléphones interrogent souvent, et
+le journal est écrit sur la carte SD).
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass
@@ -51,6 +56,8 @@ class TtlCache(Generic[T]):
       :meth:`get` attend au plus ``wait_s`` puis renvoie l'ancienne valeur. Le tout
       premier chargement (aucune valeur à montrer) reste fait sur place. ``None`` :
       tout est chargé sur place.
+    - Avec ``logger``, une erreur est journalisée (avertissement, précédé de ``label``)
+      quand elle apparaît ou que son message change, et le retour de la source aussi.
     """
 
     def __init__(
@@ -60,8 +67,14 @@ class TtlCache(Generic[T]):
         max_backoff_s: float = 300.0,
         clock: Callable[[], float] = time.time,
         wait_s: Optional[float] = None,
+        label: str = "",
+        logger: Optional[logging.Logger] = None,
     ) -> None:
         self.ttl_s = ttl_s
+        self.label = label
+        self._log = logger
+        #: Message de la dernière erreur journalisée, ``None`` si la source va bien.
+        self._logged_error: Optional[str] = None
         self.retry_s = min(ttl_s, 30.0) if retry_s is None else retry_s
         self.max_backoff_s = max_backoff_s
         self.wait_s = wait_s
@@ -125,6 +138,7 @@ class TtlCache(Generic[T]):
             return None, exc
 
     def _store(self, now: float, value: Optional[T], error: Optional[Exception]) -> None:
+        self._report(error)
         if isinstance(error, RateLimited):
             self._error = error
             self._backoff_s = min(max(self._backoff_s * 2, self.ttl_s * 2), self.max_backoff_s)
@@ -138,3 +152,17 @@ class TtlCache(Generic[T]):
             self._error = None
             self._backoff_s = 0.0
             self._next_attempt = now + self.ttl_s
+
+    def _report(self, error: Optional[Exception]) -> None:
+        """Journalise une erreur nouvelle (ou différente), et le retour de la source."""
+        if self._log is None:
+            return
+        if error is None:
+            if self._logged_error is not None:
+                self._log.info("%s : de nouveau disponible", self.label or "Source")
+                self._logged_error = None
+            return
+        message = str(error) or type(error).__name__
+        if message != self._logged_error:
+            self._log.warning("%s : %s", self.label or "Source", message)
+            self._logged_error = message

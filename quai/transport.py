@@ -300,14 +300,13 @@ class TransportService:
         except StopNotFound as exc:
             data["error"] = str(exc)
             return data
-        except (HttpError, ValueError) as exc:
-            log.warning("Recherche de la gare « %s » impossible : %s", panel.station, exc)
+        except (HttpError, ValueError):
+            # Journalisé par le résolveur, une fois par essai (et non à chaque requête).
             data["error"] = f"{MSG_OFFLINE} (recherche de la gare « {panel.station} »)"
             return data
 
-        result = self._departures_cache(stop_id).get(lambda: self._load_departures(stop_id))
-        if result.error is not None:
-            log.warning("Départs %s (%s) : %s", panel.station, stop_id, result.error)
+        cache = self._departures_cache(stop_id, f"Départs {panel.station} ({stop_id})")
+        result = cache.get(lambda: self._load_departures(stop_id))
         if result.rate_limited:
             data["notice"] = MSG_QUOTA
         # Quota dépassé : Navitia passe par la même clé PRIM, l'appeler aggraverait le dépassement ;
@@ -376,13 +375,13 @@ class TransportService:
             if cache is None:
                 if cached_only:
                     return None
-                cache = self._navitia[key] = TtlCache(self._config.refresh.transport_s, **self._cache_kwargs)
+                cache = self._navitia[key] = TtlCache(
+                    self._config.refresh.transport_s, label=f"Départs Navitia {panel.station} ligne {line.id}",
+                    logger=log, **self._cache_kwargs)
         if cached_only:
             result = cache.peek()
         else:
             result = cache.get(lambda: self._load_navitia(stop_id, line.line_ref))
-        if result.error is not None:
-            log.warning("Départs Navitia %s ligne %s : %s", panel.station, line.id, result.error)
         if result.value is None:
             return None
         parsed = filter_departures(result.value, line_code=line.line_ref,
@@ -393,8 +392,9 @@ class TransportService:
         with self._lock:
             cache = self._traffic.get(line.line_ref)
             if cache is None:
-                cache = self._traffic[line.line_ref] = TtlCache(self._config.refresh.traffic_s,
-                                                                **self._cache_kwargs)
+                cache = self._traffic[line.line_ref] = TtlCache(
+                    self._config.refresh.traffic_s, label=f"Info trafic {line.id}", logger=log,
+                    **self._cache_kwargs)
 
         def load() -> Any:
             payload = self._fetch(line_reports_url(self._config.prim.base_url, line.line_ref),
@@ -403,8 +403,6 @@ class TransportService:
             return payload
 
         result: CacheResult[Any] = cache.get(load)
-        if result.error is not None:
-            log.warning("Info trafic %s : %s", line.id, result.error)
         if result.value is None:
             return None
         return parse_line_reports(result.value, now, self._config.traffic.only_delays).to_dict()
@@ -414,12 +412,12 @@ class TransportService:
     def _headers(self) -> Dict[str, str]:
         return {"apikey": self._config.prim.api_key}
 
-    def _departures_cache(self, stop_id: str) -> TtlCache[List[Departure]]:
+    def _departures_cache(self, stop_id: str, label: str = "") -> TtlCache[List[Departure]]:
         with self._lock:
             cache = self._departures.get(stop_id)
             if cache is None:
-                cache = self._departures[stop_id] = TtlCache(self._config.refresh.transport_s,
-                                                             **self._cache_kwargs)
+                cache = self._departures[stop_id] = TtlCache(self._config.refresh.transport_s, label=label,
+                                                             logger=log, **self._cache_kwargs)
             return cache
 
     def _load_departures(self, stop_id: str) -> List[Departure]:

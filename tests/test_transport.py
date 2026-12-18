@@ -226,6 +226,27 @@ class LineWarningTest(unittest.TestCase):
         self.assertEqual(len(warnings()), 1, "signalé de nouveau quand il revient")
 
 
+class OutageLogTest(unittest.TestCase):
+    """Panne qui dure : une ligne de journal au début, une au retour, rien entre les deux."""
+
+    def test_outage_logged_once(self):
+        fetch = FakeFetch(routes())
+        svc, _, clock = service(fetch=fetch)
+        svc.snapshot()
+        fetch.routes["stop-monitoring"] = HttpError("Connexion impossible")
+        with self.assertLogs("quai.transport", "INFO") as logs:
+            for _ in range(5):
+                clock.advance(61)
+                svc.snapshot()
+            fetch.routes["stop-monitoring"] = load_fixture("stop_monitoring_la_verriere.json")
+            clock.advance(61)
+            svc.snapshot()
+        departures = [line for line in logs.output if "Départs La Verrière" in line]
+        self.assertEqual(departures, [
+            "WARNING:quai.transport:Départs La Verrière (43147) : Connexion impossible",
+            "INFO:quai.transport:Départs La Verrière (43147) : de nouveau disponible"])
+
+
 class EndSlotTest(unittest.TestCase):
     """Plage terminée plus tôt (« tout le monde est rentré ») depuis l'écran ou le téléphone."""
 

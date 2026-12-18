@@ -110,7 +110,8 @@ class EphemerisService:
         self._cache: TtlCache[List[Dict[str, Any]]] = self._new_cache()
 
     def _new_cache(self) -> TtlCache[List[Dict[str, Any]]]:
-        return TtlCache(TTL_S, retry_s=RETRY_S, max_backoff_s=3600, **self._cache_kwargs)
+        return TtlCache(TTL_S, retry_s=RETRY_S, max_backoff_s=3600, label="Éphéméride", logger=log,
+                        **self._cache_kwargs)
 
     def _cache_for(self, day: date) -> TtlCache[List[Dict[str, Any]]]:
         # Nouveau jour : les faits de la veille ne valent plus, on repart d'un cache vide.
@@ -131,8 +132,6 @@ class EphemerisService:
         today = self._now().date()
         result = self._cache_for(today).get(
             lambda: parse_events(self._fetch(ephemeris_url(today), {}, 10.0)))
-        if result.error is not None:
-            log.warning("Éphéméride indisponible : %s", result.error)
         return {
             "enabled": True,
             "date": today.isoformat(),

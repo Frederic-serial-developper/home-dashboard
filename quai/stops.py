@@ -178,6 +178,8 @@ class StopResolver:
                     log.warning("Gare « %s » : nouvelle recherche impossible (%s), identifiant %s conservé",
                                 station, exc, known[0])
                     return known[0]
+                # Une fois par essai (au plus toutes les RETRY_S) : pas à chaque requête de l'écran.
+                log.warning("Gare « %s » : recherche impossible (%s)", station, exc)
                 raise
             best = areas[0]
             if known and known[0] != best.id:

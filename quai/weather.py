@@ -207,7 +207,8 @@ class WeatherService:
         if refresh_wait_s is not None:
             kwargs["wait_s"] = refresh_wait_s
         # Après un échec, nouvel essai au bout d'une minute plutôt que 10.
-        self._cache: TtlCache[Any] = TtlCache(config.refresh.weather_s, retry_s=60, **kwargs)
+        self._cache: TtlCache[Any] = TtlCache(config.refresh.weather_s, retry_s=60, label="Météo", logger=log,
+                                              **kwargs)
 
     def _load(self) -> Any:
         payload = self._fetch(weather_url(self._config), {}, 10.0)
@@ -222,8 +223,6 @@ class WeatherService:
         """Données pour ``GET /api/weather``."""
         result = self._cache.get(self._load)
         tz = self._config.tz
-        if result.error is not None:
-            log.warning("Météo indisponible : %s", result.error)
         if result.value is None:
             return {"updated_at": None, "stale": False, "error": describe_error(result.error),
                     "location": self._config.weather.name}

@@ -1,5 +1,6 @@
 """Tests de quai.cache : fraîcheur, expiration, conservation, espacement 429."""
 
+import logging
 import threading
 import time
 import unittest
@@ -194,6 +195,53 @@ class BackgroundRefreshTest(unittest.TestCase):
 
     def test_wait_refresh_without_refresh(self):
         self.assertTrue(self.cache.wait_refresh(0))
+
+
+
+class ErrorLogTest(unittest.TestCase):
+    """Une panne est journalisée quand elle commence ou change, pas à chaque appel."""
+
+    def setUp(self):
+        self.clock = FakeClock()
+        self.logger = logging.getLogger("test.cache")
+        self.cache = TtlCache(30, retry_s=10, clock=self.clock, label="Météo", logger=self.logger)
+        self.loader = Loader()
+
+    def records(self, steps):
+        """Appelle le cache à chaque étape (erreur ou None, avance de l'horloge) ; renvoie le journal."""
+        with self.assertLogs("test.cache", "INFO") as logs:
+            for error in steps:
+                self.loader.error = error
+                self.cache.get(self.loader)
+                self.clock.advance(31)
+            self.logger.info("fin")
+        return [line for line in logs.output if not line.endswith(":fin")]
+
+    def test_repeated_error_logged_once(self):
+        down = HttpError("Connexion impossible")
+        self.assertEqual(self.records([None, down, down, down]),
+                         ["WARNING:test.cache:Météo : Connexion impossible"])
+
+    def test_recovery_and_new_error(self):
+        lines = self.records([HttpError("A"), HttpError("A"), None, None, HttpError("A"),
+                              RateLimited("Quota dépassé")])
+        self.assertEqual(lines, ["WARNING:test.cache:Météo : A", "INFO:test.cache:Météo : de nouveau disponible",
+                                 "WARNING:test.cache:Météo : A", "WARNING:test.cache:Météo : Quota dépassé"])
+
+    def test_background_refresh_logs_too(self):
+        cache = TtlCache(30, clock=self.clock, wait_s=1.0, label="Départs", logger=self.logger)
+        cache.get(self.loader)
+        self.clock.advance(31)
+        self.loader.error = HttpError("HTTP 503", status=503)
+        with self.assertLogs("test.cache", "WARNING") as logs:
+            cache.get(self.loader)
+            self.assertTrue(cache.wait_refresh(2))
+        self.assertEqual(logs.output, ["WARNING:test.cache:Départs : HTTP 503"])
+
+    def test_silent_without_logger(self):
+        cache = TtlCache(30, clock=self.clock)
+        self.loader.error = HttpError("x")
+        cache.get(self.loader)  # aucun journal, aucune erreur
 
 
 if __name__ == "__main__":
