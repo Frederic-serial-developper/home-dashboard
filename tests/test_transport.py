@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from helpers import BASE_CONFIG, FakeClock, FakeFetch, fixed_now, load_fixture, make_config, paris
 
@@ -224,6 +225,30 @@ class LineWarningTest(unittest.TestCase):
         current["payload"] = without_u
         clock.advance(60)
         self.assertEqual(len(warnings()), 1, "signalé de nouveau quand il revient")
+
+
+class TrafficReportCacheTest(unittest.TestCase):
+    """L'état du trafic n'est recalculé que si la réponse, la minute ou le filtre change."""
+
+    def test_reused_within_the_minute(self):
+        now = [MORNING]
+        fetch = FakeFetch(routes())
+        svc = TransportService(make_config(), fetch, lambda: now[0], StopResolver(None, fetch), None,
+                               cache_clock=FakeClock())
+        import quai.transport as transport
+        with mock.patch.object(transport, "parse_line_reports", wraps=transport.parse_line_reports) as parse:
+            first = svc.snapshot()
+            calls = parse.call_count  # validation au chargement + calcul, pour U et N
+            again = svc.snapshot()
+            self.assertEqual(parse.call_count, calls)
+            self.assertEqual([p["traffic"] for p in again["panels"]], [p["traffic"] for p in first["panels"]])
+            now[0] = paris(2026, 12, 9, 7, 39, 5)
+            svc.snapshot()
+            self.assertEqual(parse.call_count, calls + 2, "nouvelle minute : recalcul")
+            svc.reconfigure(make_config(traffic={"only_delays": False}))
+            changed = svc.snapshot()
+            self.assertEqual(parse.call_count, calls + 4, "filtre changé : recalcul")
+        self.assertEqual(len(changed["panels"][1]["traffic"]["messages"]), 2)
 
 
 class OutageLogTest(unittest.TestCase):

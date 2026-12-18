@@ -31,7 +31,7 @@ from .navitia import parse_departures as parse_navitia_departures
 from .schedule import ActiveSlot, find_active_slot, find_next_slot
 from .siri import Departure, SiriError, all_departures, filter_departures, merge_departures, summarize
 from .stops import StopNotFound, StopResolver
-from .traffic import parse_line_reports
+from .traffic import TrafficReport, parse_line_reports
 
 log = logging.getLogger(__name__)
 
@@ -111,6 +111,9 @@ class TransportService:
         #: Départs Navitia par (gare, ligne), demandés seulement quand « Prochains passages » n'en a pas assez.
         self._navitia: Dict[Tuple[str, str], TtlCache[List[Departure]]] = {}
         self._warned: Set[Tuple[str, str]] = set()
+        #: Dernier état du trafic calculé par ligne : (réponse, minute, filtre, résultat). La réponse
+        #: ne change qu'au rechargement (2 min) : inutile de relire tout son HTML à chaque requête.
+        self._traffic_reports: Dict[str, Tuple[Any, datetime, bool, TrafficReport]] = {}
         self._state_file = state_file
         #: Plage terminée plus tôt (« tout le monde est rentré ») : nom et heure de fin prévue.
         self._ended: Optional[Tuple[str, datetime]] = self._read_ended()
@@ -405,7 +408,15 @@ class TransportService:
         result: CacheResult[Any] = cache.get(load)
         if result.value is None:
             return None
-        return parse_line_reports(result.value, now, self._config.traffic.only_delays).to_dict()
+        payload, only_delays = result.value, self._config.traffic.only_delays
+        # À la minute près : les débuts et fins de perturbation sont donnés à la minute.
+        minute = now.replace(second=0, microsecond=0)
+        known = self._traffic_reports.get(line.line_ref)
+        if known is not None and known[0] is payload and known[1] == minute and known[2] == only_delays:
+            return known[3].to_dict()
+        report = parse_line_reports(payload, now, only_delays)
+        self._traffic_reports[line.line_ref] = (payload, minute, only_delays, report)
+        return report.to_dict()
 
     # ───────────── Appels réseau ─────────────
 
