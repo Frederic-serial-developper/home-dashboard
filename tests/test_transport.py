@@ -137,6 +137,28 @@ class NavitiaFallbackTest(unittest.TestCase):
         self.assertEqual(panel["departures"], [])
         self.assertIsNone(panel["error"])
 
+    def test_not_called_while_rate_limited(self):
+        # Même clé PRIM, même quota : pendant un 429, Navitia n'est pas sollicité non plus.
+        data = routes()
+        data["stop-monitoring"] = RateLimited("429", status=429)
+        svc, fetch, clock = evening_service(FakeFetch(data))
+        panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["error"], MSG_QUOTA)
+        self.assertEqual(fetch.count("navitia/stop_points"), 0)
+
+    def test_not_called_while_rate_limited_with_old_data(self):
+        svc, fetch, clock = evening_service()
+        svc.snapshot()
+        calls = fetch.count("navitia/stop_points")
+        self.assertGreater(calls, 0)
+        clock.advance(31)
+        fetch.routes["stop-monitoring"] = RateLimited("429", status=429)
+        panel = svc.snapshot()["panels"][0]
+        self.assertEqual(panel["notice"], MSG_QUOTA)
+        self.assertEqual(fetch.count("navitia/stop_points"), calls)
+        # La carte du terminus garde les départs Navitia déjà reçus.
+        self.assertEqual(panel["departures"][0]["expected"][11:16], "17:59")
+
     def test_cached_and_in_health(self):
         svc, fetch, clock = evening_service()
         svc.snapshot()

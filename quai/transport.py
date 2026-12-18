@@ -273,8 +273,11 @@ class TransportService:
             log.warning("Départs %s (%s) : %s", panel.station, stop_id, result.error)
         if result.rate_limited:
             data["notice"] = MSG_QUOTA
+        # Quota dépassé : Navitia passe par la même clé PRIM, l'appeler aggraverait le dépassement ;
+        # seuls ses départs déjà en cache servent.
+        offline = result.rate_limited
         if result.value is None:
-            fallback = self._navitia_fallback(panel, line, stop_id, now)
+            fallback = self._navitia_fallback(panel, line, stop_id, now, cached_only=offline)
             if fallback is None or not fallback[0]:
                 data["error"] = describe_error(result.error)
                 return data
@@ -306,7 +309,7 @@ class TransportService:
                 )
         departures, source = parsed.departures, result
         if len(departures) < MIN_DEPARTURES:
-            fallback = self._navitia_fallback(panel, line, stop_id, now)
+            fallback = self._navitia_fallback(panel, line, stop_id, now, cached_only=offline)
             if fallback is not None and len(fallback[0]) > len(departures):
                 departures, source = fallback
         data.update(
@@ -319,15 +322,24 @@ class TransportService:
     def _iso(self, epoch: Optional[float]) -> Optional[str]:
         return datetime.fromtimestamp(epoch, self._config.tz).isoformat() if epoch else None
 
-    def _navitia_fallback(self, panel: PanelConfig, line: LineConfig, stop_id: str,
-                          now: datetime) -> Optional[Tuple[List[Departure], CacheResult[List[Departure]]]]:
-        """Départs Navitia de la carte, filtrés comme les autres ; ``None`` si Navitia n'a rien donné."""
+    def _navitia_fallback(self, panel: PanelConfig, line: LineConfig, stop_id: str, now: datetime,
+                          cached_only: bool = False,
+                          ) -> Optional[Tuple[List[Departure], CacheResult[List[Departure]]]]:
+        """Départs Navitia de la carte, filtrés comme les autres ; ``None`` si Navitia n'a rien donné.
+
+        :param cached_only: aucun appel, seulement les départs déjà en cache (quota PRIM dépassé).
+        """
         key = (stop_id, line.line_ref)
         with self._lock:
             cache = self._navitia.get(key)
             if cache is None:
+                if cached_only:
+                    return None
                 cache = self._navitia[key] = TtlCache(self._config.refresh.transport_s, **self._cache_kwargs)
-        result = cache.get(lambda: self._load_navitia(stop_id, line.line_ref))
+        if cached_only:
+            result = cache.peek()
+        else:
+            result = cache.get(lambda: self._load_navitia(stop_id, line.line_ref))
         if result.error is not None:
             log.warning("Départs Navitia %s ligne %s : %s", panel.station, line.id, result.error)
         if result.value is None:
