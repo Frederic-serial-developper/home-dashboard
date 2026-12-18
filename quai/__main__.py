@@ -57,6 +57,8 @@ KIOSK_SCRIPT = PROJECT_DIR / "deploy" / "kiosk.sh"
 UPDATE_STATE_FILE = PROJECT_DIR / ".cache" / "update.json"
 #: Téléphones associés (empreintes de leurs clés), hors du dépôt git.
 PHONES_FILE = PROJECT_DIR / ".cache" / "phones.json"
+#: Plage de trains terminée plus tôt, gardée après un redémarrage.
+TRANSPORT_STATE_FILE = PROJECT_DIR / ".cache" / "transport.json"
 #: Une donnée expirée est rechargée en arrière-plan : une requête de l'écran n'attend
 #: pas plus que ce délai (secondes) une source lente, elle repart avec la valeur d'avant.
 REFRESH_WAIT_S = 1.5
@@ -141,7 +143,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         config=config,
         weather=WeatherService(config, fetch, now, refresh_wait_s=REFRESH_WAIT_S),
         transport=TransportService(config, fetch, now, resolver, forced_slot=args.force_slot,
-                                   refresh_wait_s=REFRESH_WAIT_S),
+                                   refresh_wait_s=REFRESH_WAIT_S,
+                                   state_file=None if args.demo else TRANSPORT_STATE_FILE),
         demo=args.demo,
         ephemeris=EphemerisService(config, fetch, now, refresh_wait_s=REFRESH_WAIT_S),
         # En démo, les téléphones associés ne sont gardés qu'en mémoire.

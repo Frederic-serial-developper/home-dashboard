@@ -68,7 +68,8 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
   l'autre sens ; « Retour » ou un second toucher revient à l'affichage normal.
 - **Bouton ⌂ Terminer** : tout le monde est rentré, les trains ne servent plus. L'écran revient à
   l'accueil jusqu'à la fin prévue de la plage (« Trains Soir terminés plus tôt · Reprendre ») ; la plage
-  suivante s'affiche normalement. Aussi depuis le téléphone (**Terminer les trains**).
+  suivante s'affiche normalement, même si le service redémarre entre-temps. Aussi depuis le téléphone
+  (**Terminer les trains**).
 - **Gares terminus** (U à La Défense, N à Montparnasse) : « Prochains passages » n'y annonce les trains
   qu'au dernier moment. Quand une carte y trouve moins de 3 départs, Quai demande aussi les départs du
   calculateur IDFM (horaires prévus, corrigés du temps réel quand il existe) pour compléter la carte.

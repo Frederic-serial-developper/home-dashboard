@@ -3,9 +3,11 @@
 import copy
 import json
 import logging
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 
 from helpers import BASE_CONFIG, FakeClock, FakeFetch, fixed_now, load_fixture, make_config, paris
 
@@ -259,6 +261,40 @@ class EndSlotTest(unittest.TestCase):
         self.assertTrue(svc.snapshot()["active"])
         now[0] = paris(2026, 12, 10, 7, 0)
         self.assertTrue(svc.snapshot()["active"])
+
+    def test_kept_after_restart(self):
+        now = [MORNING]
+        fetch = FakeFetch(routes())
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "sub" / "transport.json"
+
+            def restarted():
+                return TransportService(make_config(), fetch, lambda: now[0], StopResolver(None, fetch), None,
+                                        cache_clock=FakeClock(), state_file=state)
+
+            restarted().end_slot()
+            self.assertEqual(restarted().snapshot()["ended"]["name"], "Matin")
+            # Reprise : le redémarrage suivant montre de nouveau les trains.
+            self.assertIsNotNone(restarted().resume_slot())
+            self.assertTrue(restarted().snapshot()["active"])
+            # Une fin anticipée périmée (plage finie pendant l'arrêt) est ignorée.
+            restarted().end_slot()
+            now[0] = paris(2026, 12, 10, 7, 0)
+            data = restarted().snapshot()
+            self.assertTrue(data["active"])
+            self.assertIsNone(data["ended"])
+
+    def test_unreadable_state_ignored(self):
+        fetch = FakeFetch(routes())
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "transport.json"
+            for content in ("{", '{"ended": {"name": "Matin"}}', '{"ended": {"name": "Matin", "ends_at": "x"}}',
+                            '{"ended": {"name": "Matin", "ends_at": "2026-12-09T10:00:00"}}', "[]"):
+                state.write_text(content, encoding="utf-8")
+                with self.subTest(content=content):
+                    svc = TransportService(make_config(), fetch, fixed_now(MORNING), StopResolver(None, fetch),
+                                           None, cache_clock=FakeClock(), state_file=state)
+                    self.assertTrue(svc.snapshot()["active"])
 
     def test_nothing_to_end(self):
         self.assertIsNone(service(AFTERNOON)[0].end_slot())

@@ -15,13 +15,16 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .cache import CacheResult, TtlCache
 from .config import Config, LineConfig, PanelConfig
+from .fileio import atomic_write_text
 from .http_client import FetchJson, HttpError, RateLimited, build_url
 from .navitia import departures_url as navitia_departures_url
 from .navitia import parse_departures as parse_navitia_departures
@@ -80,6 +83,8 @@ class TransportService:
     :param cache_clock: horloge des caches (epoch), pour les tests.
     :param refresh_wait_s: rechargement en arrière-plan des données expirées, avec ce
         délai d'attente maximal (voir :class:`~quai.cache.TtlCache`) ; ``None`` : sur place.
+    :param state_file: fichier où retenir une plage terminée plus tôt, pour qu'elle le reste
+        après un redémarrage du service ; ``None`` : en mémoire seulement (démo, tests).
     """
 
     def __init__(
@@ -91,6 +96,7 @@ class TransportService:
         forced_slot: Optional[str] = None,
         cache_clock: Optional[Callable[[], float]] = None,
         refresh_wait_s: Optional[float] = None,
+        state_file: Optional[Path] = None,
     ) -> None:
         self._config = config
         self._fetch = fetch
@@ -105,8 +111,9 @@ class TransportService:
         #: Départs Navitia par (gare, ligne), demandés seulement quand « Prochains passages » n'en a pas assez.
         self._navitia: Dict[Tuple[str, str], TtlCache[List[Departure]]] = {}
         self._warned: Set[Tuple[str, str]] = set()
+        self._state_file = state_file
         #: Plage terminée plus tôt (« tout le monde est rentré ») : nom et heure de fin prévue.
-        self._ended: Optional[Tuple[str, datetime]] = None
+        self._ended: Optional[Tuple[str, datetime]] = self._read_ended()
         #: Protège ``_ended`` et la création des caches : les requêtes arrivent de plusieurs threads.
         self._lock = threading.Lock()
 
@@ -124,6 +131,33 @@ class TransportService:
                 self._ended = ended = None
             return ended
 
+    def _read_ended(self) -> Optional[Tuple[str, datetime]]:
+        """Fin anticipée enregistrée avant un redémarrage, si elle vaut encore."""
+        if self._state_file is None or not self._state_file.is_file():
+            return None
+        try:
+            data = json.loads(self._state_file.read_text(encoding="utf-8"))
+            ended = data.get("ended")
+            if not ended:
+                return None
+            name, ends_at = str(ended["name"]), datetime.fromisoformat(ended["ends_at"])
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            log.warning("État des plages illisible (%s) : ignoré", exc)
+            return None
+        if ends_at.tzinfo is None or ends_at <= self._now():
+            return None
+        return name, ends_at
+
+    def _save_ended(self, ended: Optional[Tuple[str, datetime]]) -> None:
+        if self._state_file is None:
+            return
+        data = {"ended": None if ended is None else {"name": ended[0], "ends_at": ended[1].isoformat()}}
+        try:
+            self._state_file.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(self._state_file, json.dumps(data, ensure_ascii=False))
+        except OSError as exc:
+            log.warning("Impossible d'enregistrer la fin anticipée de la plage : %s", exc)
+
     def end_slot(self) -> Optional[Dict[str, str]]:
         """Termine la plage en cours plus tôt : l'écran revient à l'accueil jusqu'à sa fin prévue.
 
@@ -140,6 +174,7 @@ class TransportService:
             if self._ended == wanted:
                 return None
             self._ended = wanted
+            self._save_ended(wanted)
         log.info("Plage « %s » terminée plus tôt (fin prévue %s)", active.slot.name, active.ends_at.strftime("%H:%M"))
         return {"name": active.slot.name, "ends_at": active.ends_at.strftime("%H:%M")}
 
@@ -150,6 +185,7 @@ class TransportService:
             self._ended = None
         if ended is None:
             return None
+        self._save_ended(None)
         log.info("Plage « %s » reprise", ended[0])
         return {"name": ended[0], "ends_at": ended[1].strftime("%H:%M")}
 
