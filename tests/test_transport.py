@@ -137,6 +137,28 @@ class NavitiaFallbackTest(unittest.TestCase):
         self.assertEqual(panel["departures"], [])
         self.assertIsNone(panel["error"])
 
+    def test_merged_with_realtime_departures(self):
+        # « Prochains passages » annonce deux trains du soir : un supprimé (17:59), un en retard
+        # avec sa voie (18:14 → 18:18). Navitia comble les autres, sans doublon.
+        def visit(ident, aimed, expected, status, platform=None):
+            call = {"AimedDepartureTime": aimed, "ExpectedDepartureTime": expected, "DepartureStatus": status}
+            if platform:
+                call["DeparturePlatformName"] = {"value": platform}
+            return {"ItemIdentifier": {"value": ident}, "MonitoredVehicleJourney": {
+                "LineRef": {"value": "STIF:Line::C01741:"}, "DestinationName": [{"value": "La Verrière"}],
+                "MonitoredCall": call}}
+        data = routes()
+        data["stop-monitoring"] = {"Siri": {"ServiceDelivery": {"StopMonitoringDelivery": [{"MonitoredStopVisit": [
+            visit("A", "2026-12-16T16:59:00.000Z", "2026-12-16T16:59:00.000Z", "cancelled"),
+            visit("B", "2026-12-16T17:14:00.000Z", "2026-12-16T17:18:00.000Z", "delayed", "3"),
+        ]}]}}}
+        svc, _, _ = evening_service(FakeFetch(data))
+        deps = svc.snapshot()["panels"][0]["departures"]
+        self.assertEqual([(d["id"][:1], d["expected"][11:16]) for d in deps[:4]],
+                         [("A", "17:59"), ("B", "18:18"), ("n", "18:29"), ("n", "18:44")])
+        self.assertEqual((deps[0]["status"], deps[1]["platform"], deps[1]["delay_min"]), ("cancelled", "3", 4))
+        self.assertEqual(len(deps), 6)  # 6 trains Navitia, dont 2 déjà annoncés en temps réel
+
     def test_not_called_while_rate_limited(self):
         # Même clé PRIM, même quota : pendant un 429, Navitia n'est pas sollicité non plus.
         data = routes()

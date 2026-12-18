@@ -10,8 +10,8 @@ from datetime import datetime, timezone
 from helpers import PARIS, load_fixture, paris
 
 from quai.siri import (
-    SiriError, all_departures, extract_line_code, matches_destination, normalize,
-    parse_datetime, parse_departures, stop_visits, summarize,
+    Departure, SiriError, all_departures, extract_line_code, matches_destination, merge_departures,
+    normalize, parse_datetime, parse_departures, stop_visits, summarize,
 )
 
 NOW = paris(2026, 12, 9, 7, 38, 10)
@@ -188,6 +188,36 @@ class ParseTest(unittest.TestCase):
         rows = summarize(load_fixture("stop_monitoring_la_verriere.json"))
         self.assertIn((N, "Paris Montparnasse", 3), rows)
         self.assertIn((U, "La Défense", 4), rows)
+
+
+
+def dep(ident, hm, status="on_time", aimed=None):
+    """Départ du soir : ``hm`` heure réelle, ``aimed`` heure prévue (« HH:MM »)."""
+    at = lambda text: paris(2026, 12, 16, int(text[:2]), int(text[3:]))  # noqa: E731
+    return Departure(id=ident, expected=at(hm), aimed=at(aimed or hm), status=status, delay_min=0,
+                     destination="La Verrière")
+
+
+class MergeTest(unittest.TestCase):
+    def test_realtime_kept_and_gaps_filled(self):
+        realtime = [dep("rt-late", "18:18", "delayed", aimed="18:14")]
+        scheduled = [dep("nv-1", "17:59"), dep("nv-2", "18:17", aimed="18:14"), dep("nv-3", "18:29")]
+        merged = merge_departures(realtime, scheduled)
+        self.assertEqual([d.id for d in merged], ["nv-1", "rt-late", "nv-3"])
+
+    def test_cancelled_realtime_hides_scheduled_twin(self):
+        merged = merge_departures([dep("rt", "17:59", "cancelled")], [dep("nv", "17:59"), dep("nv2", "18:14")])
+        self.assertEqual([d.id for d in merged], ["rt", "nv2"])
+
+    def test_same_train_tolerance(self):
+        # 1 min d'écart : même train ; 2 min : deux trains.
+        self.assertEqual(len(merge_departures([dep("rt", "18:00")], [dep("nv", "18:01")])), 1)
+        self.assertEqual(len(merge_departures([dep("rt", "18:00")], [dep("nv", "18:02")])), 2)
+
+    def test_limit_and_empty(self):
+        scheduled = [dep(f"nv{i}", f"18:{10 * i:02d}") for i in range(6)]
+        self.assertEqual(len(merge_departures([], scheduled, limit=4)), 4)
+        self.assertEqual(merge_departures([], []), [])
 
 
 if __name__ == "__main__":

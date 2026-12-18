@@ -71,8 +71,9 @@ Le passage de l'une à l'autre se fait en fondu, à l'heure exacte de début ou 
   suivante s'affiche normalement. Aussi depuis le téléphone (**Terminer les trains**).
 - **Gares terminus** (U à La Défense, N à Montparnasse) : « Prochains passages » n'y annonce les trains
   qu'au dernier moment. Quand une carte y trouve moins de 3 départs, Quai demande aussi les départs du
-  calculateur IDFM (horaires prévus, corrigés du temps réel quand il existe) et les affiche s'ils sont
-  plus nombreux. La voie n'est alors pas connue.
+  calculateur IDFM (horaires prévus, corrigés du temps réel quand il existe) pour compléter la carte.
+  Les trains déjà annoncés par « Prochains passages » gardent leur voie, leur retard ou leur
+  suppression ; ceux du calculateur n'ont pas de voie.
 - Départs rafraîchis toutes les 30 s, info trafic toutes les 2 min, **uniquement pendant les plages horaires**
   (en dehors, aucun appel n'est fait).
 

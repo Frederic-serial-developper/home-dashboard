@@ -271,6 +271,30 @@ def _sort_key(dep: Departure) -> datetime:
     return dep.aimed if dep.status == "cancelled" and dep.aimed else dep.expected
 
 
+#: Deux départs de la même carte dont les heures prévues sont aussi proches sont le même train.
+SAME_TRAIN_S = 90
+
+
+def merge_departures(realtime: Sequence[Departure], scheduled: Sequence[Departure],
+                     limit: int = 8) -> List[Departure]:
+    """Complète les départs temps réel par des départs prévus (Navitia), sans doublon.
+
+    Le temps réel fait foi : un train qu'il annonce (avec sa voie, son retard ou sa
+    suppression) n'est jamais remplacé par sa version prévue. Les départs prévus ne
+    servent qu'à combler ce qu'il ne montre pas (trains au départ de leur terminus,
+    trains au-delà de son horizon). Les deux listes sont déjà filtrées pour la carte
+    (même ligne, même direction) : un départ prévu dont l'heure prévue est à moins de
+    :data:`SAME_TRAIN_S` d'un départ temps réel est le même train.
+    """
+    def planned(dep: Departure) -> datetime:
+        return dep.aimed or dep.expected
+
+    known = [planned(d) for d in realtime]
+    extra = [d for d in scheduled
+             if all(abs((planned(d) - t).total_seconds()) >= SAME_TRAIN_S for t in known)]
+    return sorted([*realtime, *extra], key=_sort_key)[:limit]
+
+
 def parse_departures(
     payload: Any,
     *,

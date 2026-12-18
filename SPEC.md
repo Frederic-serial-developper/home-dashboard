@@ -173,8 +173,9 @@ Une carte par ligne, empilées verticalement.
   (U à La Défense, N à Paris Montparnasse) qu'au dernier moment. Quand une carte retient moins de 3 départs
   (ou si « Prochains passages » échoue), Quai demande les départs du calculateur IDFM (Navitia,
   `/v2/navitia/stop_points/stop_point:IDFM:monomodalStopPlace:<ZdAId>/lines/line:IDFM:<code>/departures`,
-  `data_freshness=realtime`), filtrés de la même façon, et les garde s'ils sont plus nombreux. Horaires
-  prévus corrigés du temps réel quand il existe (statut `unknown` sinon) ; pas de voie. Même cache de 30 s,
+  `data_freshness=realtime`), filtrés de la même façon, qui comblent les trains absents de « Prochains passages » : un train annoncé
+  des deux côtés (heures prévues à moins de 90 s) garde sa version temps réel (voie, retard, suppression).
+  Horaires prévus corrigés du temps réel quand il existe (statut `unknown` sinon) ; pas de voie. Même cache de 30 s,
   par gare et par ligne ; `--check` affiche aussi ce complément.
 - Info trafic : API PRIM « Calculateur IDFM — Messages info trafic v2 » (`line_reports`).
   Par défaut (`[traffic] only_delays = true`), seuls les messages de **retard ou de suppression** sont gardés :

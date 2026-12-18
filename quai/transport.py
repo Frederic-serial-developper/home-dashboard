@@ -9,7 +9,8 @@
 - « Prochains passages » ne publie pas les trains qui partent de leur terminus
   (U à La Défense, N à Montparnasse). Quand une carte a moins de
   :data:`MIN_DEPARTURES` départs, les départs Navitia (horaires prévus corrigés
-  du temps réel) sont demandés en complément, et retenus s'ils sont plus nombreux.
+  du temps réel) sont demandés en complément : ils comblent les trains absents
+  de « Prochains passages », qui garde la priorité (voie, retard, suppression).
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from .http_client import FetchJson, HttpError, RateLimited, build_url
 from .navitia import departures_url as navitia_departures_url
 from .navitia import parse_departures as parse_navitia_departures
 from .schedule import ActiveSlot, find_active_slot, find_next_slot
-from .siri import Departure, SiriError, all_departures, filter_departures, summarize
+from .siri import Departure, SiriError, all_departures, filter_departures, merge_departures, summarize
 from .stops import StopNotFound, StopResolver
 from .traffic import parse_line_reports
 
@@ -307,15 +308,19 @@ class TransportService:
                     "erroné : vérifiez avec « python3 -m quai --check »).",
                     line.id, line.line_ref, panel.station,
                 )
-        departures, source = parsed.departures, result
+        departures, sources = parsed.departures, [result]
         if len(departures) < MIN_DEPARTURES:
             fallback = self._navitia_fallback(panel, line, stop_id, now, cached_only=offline)
-            if fallback is not None and len(fallback[0]) > len(departures):
-                departures, source = fallback
+            if fallback is not None:
+                merged = merge_departures(departures, fallback[0], DETAIL_LIMIT)
+                if len(merged) > len(departures):
+                    departures = merged
+                    sources.append(fallback[1])
+        # Données de plusieurs sources : la plus ancienne date l'ensemble.
         data.update(
             departures=[d.to_dict(self._config.tz) for d in departures],
-            stale=source.stale,
-            updated_at=self._iso(source.updated_at),
+            stale=any(source.stale for source in sources),
+            updated_at=self._iso(min((s.updated_at for s in sources if s.updated_at), default=None)),
         )
         return data
 
