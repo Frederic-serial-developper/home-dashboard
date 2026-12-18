@@ -771,6 +771,14 @@ body.sheet-open .sheet { transform: translateY(var(--drag, 0px)); }
   transition: opacity 1.2s ease;
 }
 body.is-dimmed .veil { opacity: 1; pointer-events: auto; }
+/* La nuit, personne ne regarde le décor : ses animations s'arrêtent (processeur graphique au repos
+   pendant des heures). Il reste visible, figé, sous le voile ; tout repart au réveil. !important :
+   les règles des thèmes déclarent « animation » en raccourci, qui remettrait « running ». */
+body.is-dimmed .fx, body.is-dimmed .fx *, body.is-dimmed .fx *::before, body.is-dimmed .fx *::after,
+body.is-dimmed .ciel *, body.is-dimmed .ciel *::before, body.is-dimmed .ciel *::after,
+body.is-dimmed .orbit__sun {
+  animation-play-state: paused !important;
+}
 
 /* ───────────── Admin (appui long sur l'heure) ───────────── */
 
