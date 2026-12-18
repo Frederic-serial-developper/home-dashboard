@@ -148,9 +148,15 @@ Quand un téléphone agit, l'écran l'indique discrètement pendant 4 s (« Tél
 Direction : Soir »), à la place de « ● À jour » en disposition Trajet, en haut au centre en
 disposition Ambiance. « Rallumer » en mode nuit rallume l'écran 10 minutes.
 
-**Sécurité** : le téléphone reçoit une clé secrète, gardée sur le téléphone (et dans le lien
-`…/telephone#cle=…`, pour que le raccourci de l'écran d'accueil la retrouve : ne partagez pas ce lien).
-Le Pi n'en garde que l'empreinte, dans `.cache/phones.json`. Associer un nouveau téléphone et
+**Sécurité** : le téléphone reçoit une clé secrète, gardée dans le navigateur où il a été associé.
+Le lien de la page (`…/telephone#cle=…`, que le raccourci de l'écran d'accueil retrouve) ne porte
+qu'une **clé limitée** à la télécommande et aux réglages : partagé ou resté dans l'historique, il ne
+permet ni de redémarrer le service ni d'installer une mise à jour. Sur iPhone, le raccourci de
+l'écran d'accueil ne partage pas le stockage de Safari : il n'a que cette clé limitée, et l'onglet
+Maintenance renvoie vers Safari (ou l'écran) pour redémarrer et mettre à jour. Un raccourci créé
+avant cette clé limitée garde la clé complète dans son lien : supprimez-le et recréez-le depuis
+Safari pour l'en retirer.
+Le Pi ne garde que l'empreinte des clés, dans `.cache/phones.json`. Associer un nouveau téléphone et
 **retirer** un téléphone (onglet Téléphones, deuxième toucher pour confirmer) ne se font que sur
 l'écran ; un téléphone retiré repasse aussitôt en lecture seule. Les échanges passent en HTTP
 simple sur le réseau local : n'exposez pas le Pi sur Internet (pour un accès hors de la maison,
@@ -557,7 +563,7 @@ tools/           captures d'écran automatiques
 | `POST /api/admin/remote` | Télécommande : `{"action": "peek"}` (aussi `unpeek`, `switch`, `refresh`, `reload`, `end_slot` / `resume_slot` pour terminer la plage en cours plus tôt ou la reprendre, ou `dim` avec `"value": true/false`) |
 | `POST /api/admin/pair/start`, `…/pair/cancel` | Écran du Pi : affiche ou annule un code d'association (adresse du QR code) |
 | `POST /api/admin/phones/revoke` | Écran du Pi : `{"id": "…"}` retire un téléphone |
-| `POST /api/phone/pair` | Téléphone : `{"code": "…", "name": "…"}` échange le code contre une clé (en-tête `X-Quai-Phone` ensuite) |
+| `POST /api/phone/pair` | Téléphone : `{"code": "…", "name": "…"}` échange le code contre une clé complète (`token`) et sa clé limitée (`remote_token`), à joindre ensuite dans l'en-tête `X-Quai-Phone` |
 | `GET /api/screen/events` | Écran du Pi : attend les commandes (requête longue, 25 s) et transmet son état |
 
 ### Licences

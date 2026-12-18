@@ -4,25 +4,37 @@
  * - Le QR code affiché sur l'écran du Pi mène à `/telephone#code=…` : la page demande
  *   un nom pour le téléphone, puis échange le code contre une **clé** d'accès.
  * - La clé est gardée dans le téléphone (stockage local) et jointe à chaque requête
- *   (en-tête `X-Quai-Phone`). Elle est aussi laissée dans l'adresse (`#cle=…`, jamais
- *   envoyée au serveur ni à un autre site) : un raccourci ajouté à l'écran d'accueil
- *   la retrouve, même sur iPhone où il ne partage pas le stockage de Safari.
+ *   (en-tête `X-Quai-Phone`).
+ * - L'adresse (`#cle=…`, jamais envoyée au serveur ni à un autre site) ne porte que la
+ *   **clé limitée** : télécommande et réglages, ni redémarrage ni mise à jour. Un raccourci
+ *   ajouté à l'écran d'accueil la retrouve, même sur iPhone où il ne partage pas le
+ *   stockage de Safari ; une adresse partagée ou restée dans l'historique n'en dit pas plus.
  * - Sans clé valable, la page reste en lecture seule.
  * @module phone
  */
 
 import { installAdmin, openAdmin } from './admin.js';
-import { escapeHtml as esc, fetchWithTimeout } from './lib.js';
+import { phoneToken, escapeHtml as esc, fetchWithTimeout } from './lib.js';
 
+/** Clé complète du téléphone, et clé limitée qui lui correspond (celle de l'adresse). */
 const STORAGE_KEY = 'quai.phone';
+const REMOTE_STORAGE_KEY = 'quai.phone.remote';
 const RESTART_POLL_MS = 2_000;
 
-function storedToken() {
-  try { return localStorage.getItem(STORAGE_KEY) || ''; } catch { return ''; }
+function stored(name) {
+  try { return localStorage.getItem(name) || ''; } catch { return ''; }
 }
 
-function storeToken(token) {
-  try { localStorage.setItem(STORAGE_KEY, token); } catch { /* navigation privée : l'adresse suffit */ }
+function store(name, value) {
+  try { localStorage.setItem(name, value); } catch { /* navigation privée : l'adresse suffit */ }
+}
+
+/** Retient une clé complète et sa clé limitée ; l'adresse ne garde que la seconde. */
+function remember(full, remote) {
+  store(STORAGE_KEY, full);
+  store(REMOTE_STORAGE_KEY, remote);
+  const hash = `#cle=${encodeURIComponent(remote)}`;
+  if (window.location.hash !== hash) window.history.replaceState(null, '', `${window.location.pathname}${hash}`);
 }
 
 /** Nom proposé pour le téléphone, à partir du navigateur. */
@@ -69,7 +81,7 @@ function showPairing(code) {
       let data = {};
       try { data = response.json(); } catch { /* réponse vide */ }
       if (!response.ok) throw new Error(data.error || `Erreur ${response.status}`);
-      storeToken(data.token);
+      remember(data.token, data.remote_token);
       root.hidden = true;
       showAdmin(data.token);
     } catch (e) {
@@ -95,10 +107,11 @@ function waitForRestart() {
 }
 
 function showAdmin(token) {
-  // La clé reste dans l'adresse (après #) : un raccourci sur l'écran d'accueil la garde.
-  if (token) window.history.replaceState(null, '', `${window.location.pathname}#cle=${encodeURIComponent(token)}`);
   installAdmin({
     onSaved: () => {},
+    // Le serveur renvoie la clé limitée quand la page a utilisé la clé complète : c'est elle
+    // qui va dans l'adresse (ancienne adresse avec la clé complète : remplacée ici).
+    onLoaded: (data) => { if (data.remote_token) remember(token, data.remote_token); },
     onRestart: waitForRestart,
     onRefresh: async () => {
       await fetchWithTimeout('api/refresh', {
@@ -112,9 +125,8 @@ function showAdmin(token) {
 function start() {
   const hash = new URLSearchParams(window.location.hash.slice(1));
   const code = hash.get('code');
-  if (hash.get('cle')) storeToken(hash.get('cle'));
   if (code) showPairing(code);
-  else showAdmin(hash.get('cle') || storedToken());
+  else showAdmin(phoneToken(hash.get('cle') || '', stored(STORAGE_KEY), stored(REMOTE_STORAGE_KEY)));
 }
 
 start();

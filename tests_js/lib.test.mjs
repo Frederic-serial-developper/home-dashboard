@@ -396,3 +396,13 @@ test('signal de requête : done() arrête le délai', async () => {
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(request.signal.aborted, false);
 });
+
+test('clé du téléphone : complète si l\'adresse porte sa clé limitée', () => {
+  assert.equal(L.phoneToken('limitee', 'complete', 'limitee'), 'complete');
+  assert.equal(L.phoneToken('', 'complete', 'limitee'), 'complete');
+  // Raccourci sans stockage partagé : la clé limitée seule.
+  assert.equal(L.phoneToken('limitee', '', ''), 'limitee');
+  // Ancienne adresse (clé complète), ou clé d'une autre association : celle de l'adresse.
+  assert.equal(L.phoneToken('ancienne', 'complete', 'limitee'), 'ancienne');
+  assert.equal(L.phoneToken('', '', ''), '');
+});

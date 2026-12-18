@@ -1,5 +1,6 @@
 """Tests de l'association des téléphones (codes, clés, fichier)."""
 
+import hashlib
 import json
 import os
 import stat
@@ -9,7 +10,7 @@ from pathlib import Path
 
 from helpers import FakeClock
 
-from quai.phones import MAX_PHONES, NAME_MAX, PAIRING_TTL_S, PairingError, PhoneRegistry, clean_name
+from quai.phones import MAX_PHONES, NAME_MAX, PAIRING_TTL_S, PairingError, PhoneRegistry, clean_name, remote_key
 
 
 class PairingTest(unittest.TestCase):
@@ -88,7 +89,50 @@ class PairingTest(unittest.TestCase):
         self.assertEqual(len(clean_name("x" * 100)), NAME_MAX)
 
 
+class LimitedKeyTest(unittest.TestCase):
+    def setUp(self):
+        self.reg = PhoneRegistry(None, FakeClock())
+        code, _ = self.reg.start_pairing()
+        self.phone, self.token = self.reg.pair(code, "A")
+
+    def test_remote_key_stable_and_distinct(self):
+        self.assertEqual(remote_key(self.token), remote_key(self.token))
+        self.assertNotEqual(remote_key(self.token), self.token)
+        self.assertNotEqual(remote_key(self.token), remote_key(self.token + "x"))
+        self.assertRegex(remote_key(self.token), r"^[\w-]{43}$")
+
+    def test_access_levels(self):
+        self.assertEqual(self.reg.access(self.token), (self.phone, True))
+        self.assertEqual(self.reg.access(remote_key(self.token)), (self.phone, False))
+        self.assertEqual(self.reg.authenticate(remote_key(self.token)), self.phone)
+        self.assertEqual(self.reg.access("inconnue"), (None, False))
+        self.assertEqual(self.reg.access(None), (None, False))
+        # La clé limitée d'une clé limitée ne vaut rien.
+        self.assertEqual(self.reg.access(remote_key(remote_key(self.token))), (None, False))
+
+    def test_revoked_phone_loses_both_keys(self):
+        self.reg.revoke(self.phone.id)
+        self.assertEqual(self.reg.access(remote_key(self.token)), (None, False))
+
+
 class FileTest(unittest.TestCase):
+    def test_phone_paired_before_limited_keys(self):
+        # Fichier d'avant les clés limitées : la clé complète marche, et la clé limitée
+        # est enregistrée à sa première utilisation.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "phones.json"
+            token = "ancienne-cle"
+            old = {"id": "abc", "name": "Ancien", "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
+                   "created_at": 1.0, "last_seen": 2.0}
+            path.write_text(json.dumps({"phones": [old]}), encoding="utf-8")
+            reg = PhoneRegistry(path)
+            self.assertEqual(reg.access(remote_key(token)), (None, False))
+            phone, full = reg.access(token)
+            self.assertEqual((phone.name, full), ("Ancien", True))
+            again = PhoneRegistry(path)
+            self.assertEqual(again.access(remote_key(token))[0].name, "Ancien")
+            self.assertNotIn(remote_key(token), path.read_text(encoding="utf-8"))
+
     def test_saved_with_digest_only_and_reloaded(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sub" / "phones.json"

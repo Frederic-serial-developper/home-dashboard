@@ -14,7 +14,8 @@ from helpers import make_config, paris
 from quai.demo import DEMO_API_KEY, make_demo_fetch
 from quai.admin import AdminService
 from quai.ephemeris import EphemerisService
-from quai.server import MAX_BODY, QuaiApp, check_content_length, create_server, host_allowed, host_name, is_loopback
+from quai.phones import remote_key
+from quai.server import MAX_BODY, MSG_FULL_KEY, MSG_SCREEN_ONLY, QuaiApp, check_content_length, create_server, host_allowed, host_name, is_loopback
 from quai.stops import StopResolver
 from quai.transport import TransportService
 from quai.weather import WeatherService
@@ -355,6 +356,47 @@ class PhoneTest(unittest.TestCase):
         status, data = self.call("POST", "/api/phone/pair", {"code": code, "name": name})
         self.assertEqual(status, 200, data)
         return data["token"]
+
+    def test_limited_key_remote_and_settings_only(self):
+        token = self.pair()
+        _, start = self.call("POST", "/api/admin/pair/start", {}, client="127.0.0.1")
+        _, paired = self.call("POST", "/api/phone/pair", {"code": start["url"].split("#code=")[1], "name": "Bis"})
+        limited = paired["remote_token"]
+        self.assertEqual(limited, remote_key(paired["token"]))
+        self.assertNotEqual(limited, paired["token"])
+        # Avec la clé complète, l'admin renvoie la clé limitée (pour l'adresse de la page).
+        _, data = self.call("GET", "/api/admin", token=token)
+        self.assertEqual(data["remote_token"], remote_key(token))
+        self.assertFalse(data["system"]["limited"])
+        # Avec la clé limitée : télécommande et réglages, rien d'autre.
+        _, data = self.call("GET", "/api/admin", token=limited)
+        self.assertEqual((data["system"]["role"], data["system"]["device"]), ("limited", "Bis"))
+        self.assertTrue(data["system"]["limited"])
+        self.assertFalse(data["system"]["read_only"])
+        self.assertIsNone(data["remote_token"])
+        self.assertIsNone(data["phones"])
+        status, data = self.call("POST", "/api/admin/remote", {"action": "peek"}, token=limited)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(self.app.remote.wait(0, 0)["events"][-1]["by"], "Bis")
+        status, data = self.call("POST", "/api/admin/settings", {"changes": {"general.show_seconds": False}},
+                                 token=limited)
+        self.assertEqual(status, 200, data)
+        for path in ("/api/admin/restart", "/api/admin/update/check", "/api/admin/update/install"):
+            status, data = self.call("POST", path, {}, token=limited)
+            self.assertEqual((status, data["error"]), (403, MSG_FULL_KEY), path)
+        status, data = self.call("POST", "/api/admin/close-kiosk", {}, token=limited)
+        self.assertEqual((status, data["error"]), (403, MSG_SCREEN_ONLY))
+        self.assertEqual(self.calls, [])
+        # La clé complète, elle, redémarre toujours.
+        self.assertEqual(self.call("POST", "/api/admin/restart", {}, token=paired["token"])[0], 200)
+        self.assertEqual(self.calls, ["restart"])
+
+    def test_limited_key_revoked_with_its_phone(self):
+        token = self.pair()
+        phone_id = self.app.phones.list()[0]["id"]
+        self.call("POST", "/api/admin/phones/revoke", {"id": phone_id}, client="127.0.0.1")
+        _, data = self.call("GET", "/api/admin", token=remote_key(token))
+        self.assertEqual(data["system"]["role"], "viewer")
 
     def test_pairing_url_uses_local_name(self):
         _, start = self.call("POST", "/api/admin/pair/start", {}, client="127.0.0.1")

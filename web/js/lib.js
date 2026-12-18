@@ -551,6 +551,19 @@ export function adminAddress(system) {
   return `${base}/admin`;
 }
 
+/**
+ * Page du téléphone : clé à joindre aux requêtes. La clé complète gardée dans le téléphone si
+ * l'adresse porte sa clé limitée (ou rien) ; sinon la clé de l'adresse (raccourci de l'écran
+ * d'accueil qui ne partage pas le stockage, ou ancienne adresse qui portait la clé complète).
+ * @param {string} fromUrl clé de l'adresse (`#cle=…`)
+ * @param {string} full clé complète gardée
+ * @param {string} remote clé limitée gardée avec elle
+ */
+export function phoneToken(fromUrl, full, remote) {
+  if (fromUrl && fromUrl !== remote) return fromUrl;
+  return full || fromUrl || '';
+}
+
 /** Mise à jour annulée au démarrage : « La version abc1234 ne démarrait pas : retour à def5678. » */
 export function rollbackText(back) {
   if (!back) return '';

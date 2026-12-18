@@ -554,10 +554,18 @@ l'affiche dans un QR code (`web/js/qr.js`, niveau M, versions 1 à 10) menant à
 `POST /api/phone/pair` et reçoit une clé aléatoire de 256 bits, qu'il joint ensuite à chaque requête
 (en-tête `X-Quai-Phone`, non « simple » : une autre page web ne peut pas l'envoyer). Le serveur ne
 garde que l'empreinte SHA-256 des clés (`.cache/phones.json`, droits 600 ; en mémoire en démo).
-`GET /api/admin` indique `system.role` : `screen` (bouclage, sans clé), `phone` (clé valable) ou
-`viewer`. Un téléphone peut modifier les réglages, redémarrer, mettre à jour et envoyer des commandes
-(`POST /api/admin/remote`) ; associer, retirer (`/api/admin/phones/revoke`) et fermer l'affichage
-restent réservés à l'écran. L'écran attend les commandes par requête longue
+Chaque téléphone a aussi une **clé limitée**, déduite de sa clé (`remote_key` : SHA-256 de la clé
+précédée d'un préfixe fixe, donc toujours la même), dont le serveur garde aussi l'empreinte ; pour un
+téléphone associé avant son existence, elle est enregistrée à sa première requête avec la clé
+complète. La page met la clé complète dans le stockage local et seulement la clé limitée dans son
+adresse (`#cle=…`) ; `GET /api/admin` avec la clé complète renvoie `remote_token`, qui remplace une
+ancienne adresse portant encore la clé complète.
+`GET /api/admin` indique `system.role` : `screen` (bouclage, sans clé), `phone` (clé complète),
+`limited` (clé limitée, `system.limited: true`) ou `viewer`. Les droits de chaque action tiennent
+dans la table `ADMIN_ACTIONS` de `quai/server.py` : un téléphone peut modifier les réglages et envoyer
+des commandes (`POST /api/admin/remote`) avec l'une ou l'autre clé ; redémarrer et mettre à jour
+demandent la clé complète (403 sinon) ; associer, retirer (`/api/admin/phones/revoke`) et fermer
+l'affichage restent réservés à l'écran. L'écran attend les commandes par requête longue
 (`GET /api/screen/events?after=N`, 25 s, réservée au bouclage) en transmettant son état (disposition,
 assombri, aperçu, prochaine plage), que le téléphone affiche. Chaque action d'un téléphone (commande,
 réglage, redémarrage) est annoncée sur l'écran par un message de 4 s. Le redémarrage relance

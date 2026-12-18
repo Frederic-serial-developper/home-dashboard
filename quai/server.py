@@ -26,7 +26,7 @@ from . import __version__
 from .admin import AdminService, SettingsError, describe_changes, settings_of, source_labels
 from .config import Config
 from .ephemeris import EphemerisService
-from .phones import PairingError, Phone, PhoneRegistry
+from .phones import PairingError, Phone, PhoneRegistry, remote_key
 from .prefetch import Prefetcher
 from .remote import RemoteError, RemoteHub, events_after
 from .transport import TransportService
@@ -65,19 +65,23 @@ REFRESH_MIN_INTERVAL_S = 10.0
 FORWARD_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP")
 
 
-#: Qui fait la requête : l'écran du Pi lui-même, un téléphone associé, ou un autre appareil.
-ROLE_SCREEN, ROLE_PHONE, ROLE_VIEWER = "screen", "phone", "viewer"
+#: Qui fait la requête : l'écran du Pi lui-même, un téléphone associé (clé complète), un
+#: téléphone associé avec sa clé limitée (celle de l'adresse de sa page, voir quai.phones),
+#: ou un autre appareil. Du plus au moins de droits.
+ROLE_SCREEN, ROLE_PHONE, ROLE_LIMITED, ROLE_VIEWER = "screen", "phone", "limited", "viewer"
+_ROLE_RANK = {ROLE_VIEWER: 0, ROLE_LIMITED: 1, ROLE_PHONE: 2, ROLE_SCREEN: 3}
 
 #: Actions de l'admin, toutes en ``POST`` avec un corps JSON : chemin → (méthode de
-#: :class:`QuaiApp`, rôle minimal). ``ROLE_PHONE`` : un téléphone associé ou l'écran ;
+#: :class:`QuaiApp`, rôle minimal). ``ROLE_LIMITED`` : tout téléphone associé, même avec sa
+#: clé limitée ; ``ROLE_PHONE`` : un téléphone avec sa clé complète, ou l'écran ;
 #: ``ROLE_SCREEN`` : l'écran du Pi seulement. Un autre appareil (``ROLE_VIEWER``) ne fait
 #: que consulter ``GET /api/admin``. Toute la politique d'accès de l'admin tient ici.
 ADMIN_ACTIONS: Dict[str, Tuple[str, str]] = {
-    "/api/admin/settings": ("_admin_settings", ROLE_PHONE),
+    "/api/admin/settings": ("_admin_settings", ROLE_LIMITED),
+    "/api/admin/remote": ("_admin_remote", ROLE_LIMITED),
     "/api/admin/restart": ("_admin_restart", ROLE_PHONE),
     "/api/admin/update/check": ("_admin_update_check", ROLE_PHONE),
     "/api/admin/update/install": ("_admin_update_install", ROLE_PHONE),
-    "/api/admin/remote": ("_admin_remote", ROLE_PHONE),
     "/api/admin/close-kiosk": ("_admin_close_kiosk", ROLE_SCREEN),
     "/api/admin/pair/start": ("_admin_pair_start", ROLE_SCREEN),
     "/api/admin/pair/cancel": ("_admin_pair_cancel", ROLE_SCREEN),
@@ -105,6 +109,8 @@ DATA_ROUTES = ("/api/weather", "/api/transport", "/api/ephemeris")
 
 MSG_LOCAL_ONLY = "Modification possible seulement depuis l'écran du Pi ou un téléphone associé"
 MSG_SCREEN_ONLY = "Possible seulement depuis l'écran du Pi"
+MSG_FULL_KEY = ("Cette adresse ne permet que la télécommande et les réglages : ouvrez la page dans le "
+                "navigateur où le téléphone a été associé, ou utilisez l'écran du Pi")
 #: En-tête qui porte la clé d'un téléphone associé.
 PHONE_HEADER = "X-Quai-Phone"
 
@@ -241,9 +247,12 @@ class QuaiApp:
         if path.startswith("/api/admin"):
             # Une clé de téléphone désigne la page du téléphone, même ouverte sur le Pi
             # (l'écran lui-même n'en envoie jamais) : ses droits sont ceux d'un téléphone.
-            phone = self.phones.authenticate(phone_token)
-            role = ROLE_PHONE if phone else ROLE_SCREEN if request.local else ROLE_VIEWER
-            return self._admin_route(request, role, phone)
+            phone, full = self.phones.access(phone_token)
+            if phone:
+                role = ROLE_PHONE if full else ROLE_LIMITED
+            else:
+                role = ROLE_SCREEN if request.local else ROLE_VIEWER
+            return self._admin_route(request, role, phone, remote_key(phone_token) if full else None)
         if path.startswith("/api/"):
             return self._api_route(request)
         if method not in ("GET", "HEAD"):
@@ -317,7 +326,7 @@ class QuaiApp:
         except (ValueError, UnicodeDecodeError):
             return _json({"error": "Requête invalide"}, HTTPStatus.BAD_REQUEST)
         self.remote.publish("paired", by=phone.name, text="Téléphone associé")
-        return _json({"token": token, "name": phone.name})
+        return _json({"token": token, "remote_token": remote_key(token), "name": phone.name})
 
     def pairing_address(self) -> str:
         """Adresse du Pi vue depuis un téléphone : son nom sur le réseau local (« raspberry.local »).
@@ -338,12 +347,16 @@ class QuaiApp:
 
     # ───────────── Admin ─────────────
 
-    def _admin_route(self, request: "Request", role: str, phone: Optional[Phone] = None) -> Response:
-        """Admin : consultation (``GET /api/admin``) et actions de :data:`ADMIN_ACTIONS`."""
+    def _admin_route(self, request: "Request", role: str, phone: Optional[Phone] = None,
+                     remote_token: Optional[str] = None) -> Response:
+        """Admin : consultation (``GET /api/admin``) et actions de :data:`ADMIN_ACTIONS`.
+
+        :param remote_token: clé limitée du téléphone, si la requête porte sa clé complète.
+        """
         if self.admin is None:
             return _json({"error": "admin indisponible"}, HTTPStatus.NOT_FOUND)
         if (request.method, request.path) == ("GET", "/api/admin"):
-            return _json(self.api_admin(role, phone))
+            return _json(self.api_admin(role, phone, remote_token))
         action = ADMIN_ACTIONS.get(request.path) if request.method == "POST" else None
         if action is None:
             return _json({"error": "route inconnue"}, HTTPStatus.NOT_FOUND)
@@ -351,8 +364,9 @@ class QuaiApp:
         # Depuis un appareil non associé, l'admin se consulte mais ne modifie rien.
         if role == ROLE_VIEWER:
             return _json({"error": MSG_LOCAL_ONLY}, HTTPStatus.FORBIDDEN)
-        if minimum == ROLE_SCREEN and role != ROLE_SCREEN:
-            return _json({"error": MSG_SCREEN_ONLY}, HTTPStatus.FORBIDDEN)
+        if _ROLE_RANK[role] < _ROLE_RANK[minimum]:
+            message = MSG_SCREEN_ONLY if minimum == ROLE_SCREEN else MSG_FULL_KEY
+            return _json({"error": message}, HTTPStatus.FORBIDDEN)
         # Exiger du JSON bloque les envois depuis une autre page web (pas de requête
         # « simple » possible en application/json sans accord du serveur).
         if not _is_json(request.content_type):
@@ -429,12 +443,15 @@ class QuaiApp:
             raise SettingsError("Téléphone inconnu")
         return {"phones": self.phones.list()}
 
-    def api_admin(self, role: str = ROLE_SCREEN, phone: Optional[Phone] = None) -> Dict[str, Any]:
+    def api_admin(self, role: str = ROLE_SCREEN, phone: Optional[Phone] = None,
+                  remote_token: Optional[str] = None) -> Dict[str, Any]:
         """Réglages, état des sources et informations système pour l'admin.
 
-        :param role: ``screen`` (écran du Pi), ``phone`` (téléphone associé) ou ``viewer``
-            (autre appareil : lecture seule).
+        :param role: ``screen`` (écran du Pi), ``phone`` (téléphone associé), ``limited``
+            (téléphone associé, clé limitée) ou ``viewer`` (autre appareil : lecture seule).
         :param phone: le téléphone associé qui fait la demande, s'il y en a un.
+        :param remote_token: sa clé limitée, renvoyée quand il s'est présenté avec sa clé
+            complète : la page la met dans son adresse à la place de la clé complète.
         """
         c = self.config
         assert self.admin is not None
@@ -447,6 +464,7 @@ class QuaiApp:
             "phones": self.phones.list() if screen else None,
             "pairing": self.phones.pairing_status() if screen else None,
             "settings": settings_of(c),
+            "remote_token": remote_token,
             "health": self.api_health(),
             "labels": source_labels(c),
             "system": {
@@ -463,6 +481,8 @@ class QuaiApp:
                 "deploy_pending": self.admin.updater.deploy_pending() if self.admin.updater else False,
                 "rolled_back": self.admin.updater.last_rollback() if self.admin.updater and not viewer else None,
                 "read_only": viewer,
+                # Clé limitée : ni redémarrage ni mise à jour (la page le signale).
+                "limited": role == ROLE_LIMITED,
                 "role": role,
                 "device": phone.name if phone else None,
                 "pairing_address": self.pairing_address(),

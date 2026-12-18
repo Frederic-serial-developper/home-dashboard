@@ -33,6 +33,9 @@ const esc = L.escapeHtml;
 const WRITE_ACTIONS = new Set(['toggle', 'choice', 'time', 'restart', 'kiosk', 'update-check', 'update-install',
   'remote', 'pair-start', 'revoke']);
 const READ_ONLY_TEXT = 'Lecture seule : associez ce téléphone depuis l\'écran du Pi (Admin › Téléphones).';
+/** Clé limitée (adresse d'un raccourci) : ni redémarrage ni mise à jour. */
+const LIMITED_TEXT = 'Redémarrer et mettre à jour : depuis le navigateur où ce téléphone a été associé, '
+  + 'ou depuis l\'écran du Pi. Cette adresse ne permet que la télécommande et les réglages.';
 
 /** Vrai si l'admin est consultée depuis un appareil non associé (le serveur refuse alors les modifications). */
 const readOnly = () => !!admin.data?.system?.read_only;
@@ -95,7 +98,7 @@ const admin = {
 
 /**
  * @param {{onSaved: () => void, onRestart: () => void, onRefresh: () => Promise<void>,
- *   onReload?: () => void}} hooks
+ *   onReload?: () => void, onLoaded?: (data: object) => void}} hooks
  * @param {{mode?: 'screen' | 'phone', token?: string, client?: string}} [options]
  */
 export function installAdmin(hooks, { mode = 'screen', token = '', client = '' } = {}) {
@@ -183,6 +186,7 @@ async function load() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     admin.data = response.json();
     admin.error = '';
+    admin.hooks.onLoaded?.(admin.data);
     if (isPhone()) {
       admin.weather = await L.fetchWithTimeout('api/weather', { cache: 'no-store' })
         .then((r) => r.json()).catch(() => admin.weather);
@@ -915,11 +919,12 @@ function maintenanceHtml() {
         <div class="adm-actions">
           <button class="adm-btn tap" data-adm="refresh">Rafraîchir les données</button>
           <button class="adm-btn tap" data-adm="reload">Recharger l'écran</button>
-          ${dangerBtn('restart', 'Redémarrer le service', system.can_restart)}
+          ${dangerBtn('restart', 'Redémarrer le service', system.can_restart && !system.limited)}
           ${isPhone() ? '' : dangerBtn('kiosk', 'Fermer l\'affichage', system.can_close_kiosk)}
         </div>
         <p class="adm-note">${readOnly() ? esc(READ_ONLY_TEXT) : 'Les actions en rouge demandent un second toucher.'}</p>
         ${isPhone() && !readOnly() ? '<p class="adm-note">« Fermer l\'affichage » n\'est possible que sur l\'écran du Pi.</p>' : ''}
+        ${system.limited ? `<p class="adm-note">${esc(LIMITED_TEXT)}</p>` : ''}
       </section>
       <section class="adm-group adm-group--fill">
         <h3>Mise à jour</h3>
@@ -941,6 +946,7 @@ const UPDATE_LIST_MAX = 5;
 
 /** Panneau « Mise à jour » de l'onglet Maintenance : contenu en haut, boutons collés en bas. */
 function updateHtml(system, confirming) {
+  if (system.limited) return `<div class="adm-upd"><p class="adm-upd__msg">${esc(LIMITED_TEXT)}</p></div>`;
   if (!system.can_update) {
     return `<div class="adm-upd"><p class="adm-upd__msg">Mise à jour depuis l'écran indisponible :
       lancez ./deploy/update.sh en SSH.</p></div>`;
