@@ -7,8 +7,10 @@ pour que les services n'aient qu'un seul type d'exception à gérer.
 from __future__ import annotations
 
 import gzip
+import http.client
 import json
 import socket
+import zlib
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -58,15 +60,21 @@ def fetch_json(url: str, headers: Optional[Mapping[str, str]] = None, timeout: f
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             body = response.read()
-            if response.headers.get("Content-Encoding", "").lower() == "gzip":
-                body = gzip.decompress(body)
+            compressed = response.headers.get("Content-Encoding", "").lower() == "gzip"
     except urllib.error.HTTPError as exc:
         if exc.code == 429:
             raise RateLimited("Quota dépassé (HTTP 429)", status=429) from exc
         raise HttpError(f"HTTP {exc.code}", status=exc.code) from exc
-    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as exc:
-        reason = getattr(exc, "reason", exc)
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        # http.client.HTTPException (réponse tronquée, ligne d'état illisible…) n'est pas une
+        # OSError : sans elle, une coupure en pleine réponse échapperait aux services.
+        reason = getattr(exc, "reason", None) or str(exc) or exc.__class__.__name__
         raise HttpError(f"Connexion impossible : {reason}") from exc
+    if compressed:
+        try:
+            body = gzip.decompress(body)
+        except (OSError, EOFError, zlib.error) as exc:  # gzip corrompu ou tronqué
+            raise HttpError("Réponse compressée illisible") from exc
     try:
         return json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
