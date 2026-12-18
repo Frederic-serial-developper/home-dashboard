@@ -19,8 +19,6 @@
 
 import * as L from './lib.js';
 
-export const THEMES = ['classique', 'ciel', 'aurore', 'fenetre', 'palettes', 'orbite', 'neon'];
-
 const STAR_COUNT = 110;
 const TWINKLE_EVERY = 6;          // une étoile sur 6 scintille
 const ARC_W = 1160;               // repère du dessin de l'arc (unités SVG)
@@ -31,9 +29,10 @@ const sky = { built: false, arc: '', year: '' };
 
 const $ = (sel) => document.querySelector(sel);
 
-/** Applique le thème choisi dans la configuration (inconnu ou absent : « classique »). */
+/** Applique le thème de la configuration (absent : « classique »). Le serveur n'en accepte pas d'autre
+ * que ceux de THEME_CHOICES (quai/config.py), tous dessinés ici. */
 export function applyTheme(name) {
-  const theme = THEMES.includes(name) ? name : 'classique';
+  const theme = name || 'classique';
   if (document.body.dataset.theme === theme) return;
   document.body.dataset.theme = theme;
   sky.arc = '';  // redessine l'arc au prochain rendu

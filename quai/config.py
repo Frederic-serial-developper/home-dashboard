@@ -27,19 +27,19 @@ ENV_API_KEY = "QUAI_PRIM_API_KEY"
 #: Abréviations de jours acceptées dans ``days``, dans l'ordre de ``date.weekday()``.
 DAY_NAMES: Tuple[str, ...] = ("lun", "mar", "mer", "jeu", "ven", "sam", "dim")
 
-#: Thèmes de l'écran, avec leur nom affiché (voir ``web/js/theme.js``) :
-#: « classique » (fond sombre et halo selon la météo), « ciel » (couleurs du ciel du moment),
-#: « aurore » (aurore boréale), « fenetre » (la météo réelle derrière une vitre), « palettes »
-#: (tableau de gare à volets), « orbite » (l'heure en système planétaire) et « neon » (rétro néon).
-THEME_NAMES: Dict[str, str] = {
-    "classique": "Classique",
-    "ciel": "Ciel",
-    "aurore": "Aurore",
-    "fenetre": "Fenêtre",
-    "palettes": "Palettes",
-    "orbite": "Orbite",
-    "neon": "Néon",
-}
+#: Thèmes de l'écran : (identifiant, nom affiché, description pour l'admin). Seule liste
+#: des thèmes : l'admin la reçoit du serveur ; le dessin de chacun est dans ``web/js/theme.js``.
+THEME_CHOICES: Tuple[Tuple[str, str, str], ...] = (
+    ("classique", "Classique", "Fond sombre, halo aux couleurs de la météo"),
+    ("ciel", "Ciel", "Couleurs du ciel du moment, étoiles la nuit, course du soleil, année de l'éphéméride"),
+    ("aurore", "Aurore", "Aurore boréale qui ondule sous les étoiles ; elle pâlit par temps couvert"),
+    ("fenetre", "Fenêtre", "La ville derrière une vitre, avec la météo réelle : pluie, neige, brouillard, orage"),
+    ("palettes", "Palettes", "Tableau de gare : l'heure, la date et l'éphéméride sur des volets qui basculent"),
+    ("orbite", "Orbite", "L'heure en orbite : le soleil sur l'anneau du jour, du vrai lever au vrai coucher"),
+    ("neon", "Néon", "Soleil couchant rétro, sol quadrillé qui défile, heure en tube néon"),
+)
+#: Nom affiché de chaque thème, et identifiants valides.
+THEME_NAMES: Dict[str, str] = {theme: name for theme, name, _ in THEME_CHOICES}
 THEMES: Tuple[str, ...] = tuple(THEME_NAMES)
 
 

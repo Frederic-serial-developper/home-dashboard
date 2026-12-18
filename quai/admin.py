@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 
-from .config import THEME_NAMES, THEMES, Config, normalize_theme, ConfigError, parse_clock, parse_config, tomllib
+from .config import THEME_CHOICES, THEME_NAMES, THEMES, Config, normalize_theme, ConfigError, parse_clock, parse_config, tomllib
 from .fileio import atomic_write_text
 from .updater import Updater
 
@@ -53,6 +53,8 @@ def settings_of(config: Config) -> Dict[str, Any]:
             "ephemeris.enabled": config.ephemeris.enabled,
         },
         "slots": [slot.name for slot in config.slots],
+        "themes": [{"id": theme, "name": name, "description": description}
+                   for theme, name, description in THEME_CHOICES],
     }
 
 

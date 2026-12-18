@@ -210,7 +210,7 @@ async function save() {
   render();
   try {
     const result = await postJson('api/admin/settings', admin.client ? { changes, client: admin.client } : { changes });
-    if (admin.data) admin.data.settings = { values: result.values, slots: result.slots };
+    if (admin.data) admin.data.settings = { values: result.values, slots: result.slots, themes: result.themes };
     toast(result.saved ? 'Enregistré' : 'Appliqué (mode démo : non enregistré)', 'ok');
     admin.hooks.onSaved();
   } catch (error) {
@@ -517,17 +517,6 @@ function choiceHtml(key, label, hint, options, values) {
     </div>`;
 }
 
-/** Thèmes proposés : identifiant, nom, description (noms identiques à THEME_NAMES de quai/config.py). */
-const THEME_CHOICES = [
-  ['classique', 'Classique', 'Fond sombre, halo aux couleurs de la météo'],
-  ['ciel', 'Ciel', 'Couleurs du ciel du moment, étoiles la nuit, course du soleil, année de l\'éphéméride'],
-  ['aurore', 'Aurore', 'Aurore boréale qui ondule sous les étoiles ; elle pâlit par temps couvert'],
-  ['fenetre', 'Fenêtre', 'La ville derrière une vitre, avec la météo réelle : pluie, neige, brouillard, orage'],
-  ['palettes', 'Palettes', 'Tableau de gare : l\'heure, la date et l\'éphéméride sur des volets qui basculent'],
-  ['orbite', 'Orbite', 'L\'heure en orbite : le soleil sur l\'anneau du jour, du vrai lever au vrai coucher'],
-  ['neon', 'Néon', 'Soleil couchant rétro, sol quadrillé qui défile, heure en tube néon'],
-];
-
 const CHEVRON = {
   prev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   next: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
@@ -548,14 +537,16 @@ function themePreviewHtml(id) {
  */
 function themeCardsHtml(values, title) {
   const current = values['general.theme'] || 'classique';
-  const cards = THEME_CHOICES.map(([id, name, hint]) => `
+  // Liste envoyée par le serveur (THEME_CHOICES de quai/config.py) : identifiant, nom, description.
+  const themes = admin.data?.settings?.themes || [];
+  const cards = themes.map(({ id, name, description: hint }) => `
     <button class="adm-theme tap${current === id ? ' is-active' : ''}" data-adm="choice" data-key="general.theme"
-      data-value="${id}" aria-pressed="${current === id}"${readOnly() ? ' disabled' : ''}>
-      <span class="adm-theme__preview adm-theme__preview--${id}" aria-hidden="true">${themePreviewHtml(id)}</span>
+      data-value="${esc(id)}" aria-pressed="${current === id}"${readOnly() ? ' disabled' : ''}>
+      <span class="adm-theme__preview adm-theme__preview--${esc(id)}" aria-hidden="true">${themePreviewHtml(id)}</span>
       <span class="adm-theme__text"><b>${esc(name)}</b><small>${esc(hint)}</small></span>
       <span class="adm-theme__check" aria-hidden="true"></span>
     </button>`).join('');
-  const dots = THEME_CHOICES.map(([id, name], i) => `<button class="adm-dot tap${current === id ? ' is-current' : ''}"
+  const dots = themes.map(({ id, name }, i) => `<button class="adm-dot tap${current === id ? ' is-current' : ''}"
     data-adm="themes-go" data-value="${i}" aria-label="Voir le thème ${esc(name)}"><i></i></button>`).join('');
   return `
     <div class="adm-carousel">

@@ -20,7 +20,7 @@ from quai.admin import (
     source_labels,
     write_settings,
 )
-from quai.config import load_config, tomllib
+from quai.config import THEMES, load_config, tomllib
 from quai.updater import UpdateError
 from quai.demo import DEMO_API_KEY, make_demo_fetch
 from quai.ephemeris import EphemerisService
@@ -92,6 +92,19 @@ class ApplySettingsTest(unittest.TestCase):
         self.assertEqual(config.slots, base.slots)
         with self.assertRaises(SettingsError):
             apply_settings(base, {"ephemeris.enabled": "non"})
+
+    def test_theme_list_sent_to_admin(self):
+        themes = settings_of(make_config())["themes"]
+        self.assertEqual([t["id"] for t in themes], list(THEMES))
+        self.assertEqual(themes[5], {"id": "orbite", "name": "Orbite", "description": themes[5]["description"]})
+        self.assertTrue(all(t["description"] for t in themes))
+
+    def test_every_theme_has_its_preview_card(self):
+        # La liste vient du serveur : un thème ajouté dans config.py doit aussi avoir sa vignette.
+        css = (PROJECT / "web" / "css" / "style.css").read_text(encoding="utf-8")
+        for theme in THEMES:
+            with self.subTest(theme=theme):
+                self.assertIn(f"adm-theme__preview--{theme}", css)
 
     def test_apply_theme(self):
         base = make_config()
